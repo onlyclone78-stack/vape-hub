@@ -1,0 +1,145 @@
+# Vape Hub V2 — Đăng ký, đăng nhập và token POST riêng
+
+Bộ source mới dành cho GitHub → Vercel. Mỗi người đăng ký bằng email và mật khẩu, có workspace riêng, chỉ đọc account Roblox của mình. Token POST riêng được sinh ngẫu nhiên khi người dùng bấm tạo token sau khi đăng nhập.
+
+## 1. Chạy SQL V2
+
+Source đã cấu hình sẵn project URL và publishable key bạn cung cấp. Trong project Supabase:
+
+1. Mở SQL Editor, tạo query mới.
+2. Copy **toàn bộ** `database/schema.sql` từ ZIP này, dán và Run.
+3. Chờ chạy thành công. Câu cuối là `commit;`, không có dấu ngoặc `)` rời ở phía sau.
+4. Kiểm tra có bảng `public.vape_accounts_v2`. Schema `vape_private` chứa token hash; không expose schema private trong Data API.
+5. Bật Data API, expose schema `public` để các function của bản này truy cập được.
+
+SQL tạo table V2 và policy RLS theo `auth.uid()`. Chạy lại file SQL an toàn cho dữ liệu V2 đã có. Nó không xóa bảng cũ `vape_accounts`; dữ liệu cũ dùng chung không được tự gán cho người đăng ký mới.
+
+## 2. Cấu hình đăng ký và email
+
+Trong Supabase Authentication:
+
+- Bật Email provider và cho phép đăng ký bằng email.
+- Giữ xác nhận email khi tạo tài khoản.
+- Sau khi có domain Production của Vercel, đặt **Site URL** và **Redirect URLs** trong URL Configuration thành domain đó, ví dụ `https://your-vape-hub.vercel.app`.
+- Cấu hình **Custom SMTP** để gửi email xác nhận/khôi phục tới người dùng thực tế. Dịch vụ email mặc định của Supabase có giới hạn và chỉ gửi tới các địa chỉ được cho phép, thường là thành viên project; không phù hợp để mở đăng ký rộng rãi.
+- Đặt giới hạn và chính sách mật khẩu trong Supabase phù hợp nhu cầu. Giao diện và backend của source yêu cầu mật khẩu đăng ký mới ít nhất 12 ký tự.
+
+URL redirect khớp domain là cần thiết cho liên kết xác nhận email và quên mật khẩu. Source nhận callback, xác minh session với Supabase rồi chuyển access/refresh token sang cookie HttpOnly.
+
+## 3. Upload GitHub và import Vercel
+
+1. Giải nén ZIP. Upload **các file và thư mục bên trong** lên GitHub, giữ đúng cấu trúc. Không chỉ upload file ZIP chưa giải nén.
+2. Ở root repo phải có `vercel.json`, `api/`, `dist/`, `supabase_client.py`, `http_api.py`, `vape_core.py`.
+3. Import repo tại https://vercel.com/new/import.
+4. Framework Preset: **Other**.
+5. Root Directory: thư mục chứa `vercel.json`.
+6. Build Command: trống. Install Command: trống. Output Directory: **dist**. Source đã tạo sẵn các file HTML/CSS/JS để deploy trực tiếp.
+7. Bấm Deploy. Dùng domain **Production** để chạy web và Lua.
+
+Nếu thay source cũ, thay các API Python bằng bản mới trong ZIP này. Bản V2 có thêm `api/auth.py`, `api/token.py` và `supabase_client.py`. Các biến token dùng chung của bản cũ không còn được sử dụng.
+
+Có thể đặt lại hai Environment Variables sau trên Vercel để quản lý cấu hình; source đã có giá trị mặc định đúng project bạn đưa:
+
+```text
+SUPABASE_URL=https://emivajinhhqrwgifwzmu.supabase.co
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_rXn91YlS7RWI4WyvK4D_zQ_UJYVQ5Y9
+```
+
+Đây là publishable key, không phải mật khẩu database. Bản V2 dùng publishable key + Supabase Auth + các function có quyền giới hạn. Không đặt `VAPE_LOCAL_DEV=1` trên Vercel; chế độ này chỉ dành cho server HTTP chạy ở máy phát triển. Khi sửa biến môi trường, redeploy để áp dụng.
+
+## 4. Mỗi người tạo tài khoản riêng
+
+1. Mở domain Vercel.
+2. Bấm **Tạo tài khoản**.
+3. Điền email, mật khẩu từ 12 ký tự và xác nhận mật khẩu.
+4. Mở email, bấm xác nhận.
+5. Đăng nhập bằng tài khoản vừa tạo.
+
+Nếu email không đến, kiểm tra Custom SMTP, hộp thư spam, Auth logs, Site URL và Redirect URLs. Không chia sẻ mật khẩu hoặc đăng nhập cùng một email cho nhiều người nếu muốn tách dữ liệu.
+
+## 5. Tạo token POST
+
+Sau khi đăng nhập:
+
+1. Mở **Token & kết nối Lua**.
+2. Bấm **Tạo token POST**.
+3. Sao chép token hoặc cấu hình Lua được tạo sẵn.
+4. Đặt cấu hình trước file `scripts/Get7V3.client.luau` và chạy script full đi kèm.
+
+Ví dụ cấu hình:
+
+```lua
+getgenv().Kurinian = getgenv().Kurinian or {}
+getgenv().Kurinian.Web = {
+    Enabled = true,
+    Url = "https://YOUR-VERCEL-DOMAIN",
+    Key = "vh_TOKEN_RIENG_CUA_BAN",
+    Interval = 10
+}
+```
+
+Token được sinh bằng bộ tạo ngẫu nhiên an toàn của Python với 32 byte ngẫu nhiên, có prefix `vh_`. Token đầy đủ chỉ hiện ngay lúc tạo; database chỉ lưu SHA-256 hash. Đóng hộp thoại xong không thể đọc lại token cũ; tạo token mới nếu đã mất.
+
+Mỗi người có một token đang hoạt động. Dùng token đó trên các account Roblox thuộc workspace của mình. Tạo token mới thay thế token cũ; thu hồi token chặn các POST mới nhưng giữ dữ liệu đã lưu. Đăng xuất web không thu hồi token POST, nên các script đã cấu hình vẫn gửi được.
+
+## 6. Dữ liệu được tách như thế nào
+
+- Web A đọc bằng session của A, RLS chỉ trả hàng `owner_id = auth.uid()`.
+- Token POST ánh xạ đến chủ sở hữu trong schema private. Không tin `owner_id` hoặc email do Lua gửi lên.
+- Hai người có thể theo dõi cùng Roblox UserId trong hai workspace riêng mà không ghi đè nhau.
+- Token POST chỉ có quyền gửi telemetry; không dùng token đó để đọc dashboard hoặc quản lý token.
+- Session nằm trong cookie **HttpOnly, Secure, SameSite=Lax** trên Production. API tự refresh session; frontend không lưu access/refresh token vào localStorage/sessionStorage.
+- POST đăng nhập và thay/thu hồi token kiểm tra Origin cùng domain, header riêng và Content-Type JSON để chặn CSRF. API dashboard không mở CORS.
+- Header CSP giới hạn script về cùng domain; JavaScript nằm trong file riêng, không dùng inline script. Có thêm X-Frame-Options, Referrer-Policy và HTTPS headers.
+- Xác nhận V3 được giữ khi hop server; V1/V2 chưa được xác nhận không tính Done.
+- Database giới hạn 600 yêu cầu ingest mỗi phút và 200 account Roblox mỗi workspace. Lịch sử và events có giới hạn để tránh tăng dữ liệu vô hạn. Tăng interval trong Lua nếu bạn chạy nhiều account.
+
+Các cơ chế trên không đồng nghĩa với cam kết bảo mật tuyệt đối hoặc đã được kiểm toán độc lập. Người có token POST vẫn có thể gửi dữ liệu do họ tự khai; dashboard không phải dịch vụ xác minh độc lập trạng thái Roblox.
+
+## 7. Kiểm tra sau deploy
+
+- `/api/health` trả version 2 và auth `supabase`.
+- Chưa đăng nhập: `/api/accounts` và `/api/token` phải trả 401.
+- Tạo hai tài khoản email khác nhau, đăng nhập bằng hai trình duyệt/profile riêng. Mỗi bên tạo token riêng và gửi Lua; account của bên còn lại không xuất hiện.
+- Thu hồi token, các POST mới dùng token đó phải nhận 401.
+- Đăng xuất rồi mở lại dashboard: cần đăng nhập hoặc nhận lại session hợp lệ; dữ liệu không nằm trong HTML tĩnh.
+
+Project Supabase đã được kiểm tra đọc Auth settings: email sign-in và signup đang bật. Source/schema chưa được cài trực tiếp vào project của bạn vì publishable key không cấp quyền thay schema hay cấu hình SMTP.
+
+## 8. Tests và sửa giao diện
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+12 kiểm tra API: cookie, refresh, CSRF, user scope, thu hồi token, callback khác user, và không gửi token thô tới database.
+
+21 kiểm tra database đã chạy trên embedded Postgres bằng PGlite: apply SQL hai lần, RLS A/B, token private, owner giả, replay, giữ V3, rotation/revocation và rate limit. Có thể tự chạy lại:
+
+```bash
+npm install --no-save @electric-sql/pglite
+node tests/database.test.mjs
+```
+
+Sửa giao diện trong `app.template.html`, chạy `python3 build.py`, rồi commit lại cả `dist/index.html`, `dist/assets/app.js`, `dist/assets/style.css`. Server local để xem UI: `python3 dev_server.py` — chỉ dùng phát triển.
+
+## Lỗi thường gặp
+
+| Lỗi | Kiểm tra |
+|---|---|
+| Chưa có schema V2 / API 503 | Run toàn bộ SQL mới, bật Data API và expose public |
+| Email không gửi hoặc báo email chưa được phép | Cấu hình Custom SMTP và xem Supabase Auth logs |
+| Bấm link email quay sai domain | Site URL và Redirect URLs phải là domain Production hiện tại |
+| Token cũ HTTP 401 | Token đã thay/thu hồi; lấy cấu hình token mới sau đăng nhập |
+| Đăng nhập chung vẫn thấy chung dữ liệu | Mỗi người phải dùng email riêng, không chia sẻ cùng tài khoản web |
+| HTTP 403 khi tạo token/login | Mở web trên chính domain Vercel, không mở HTML file:// hoặc domain proxy khác |
+| HTTP 429 | Chờ hết giới hạn, tăng Interval; kiểm tra Auth limits và ingest limits |
+| Còn giao diện bản cũ | Thay source, deploy lại và refresh; kiểm tra đang mở đúng domain Production |
+
+Tài liệu chính thức:
+
+- https://supabase.com/docs/guides/auth/passwords
+- https://supabase.com/docs/guides/auth/auth-smtp
+- https://supabase.com/docs/guides/database/postgres/row-level-security
+- https://supabase.com/docs/guides/database/functions
+- https://vercel.com/docs/functions/runtimes/python/api-directory
