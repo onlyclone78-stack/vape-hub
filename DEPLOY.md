@@ -19,12 +19,12 @@ SQL tạo table V2 và policy RLS theo `auth.uid()`. Chạy lại file SQL an to
 Trong Supabase Authentication:
 
 - Bật Email provider và cho phép đăng ký bằng email.
-- Giữ xác nhận email khi tạo tài khoản.
-- Sau khi có domain Production của Vercel, đặt **Site URL** và **Redirect URLs** trong URL Configuration thành domain đó, ví dụ `https://your-vape-hub.vercel.app`.
-- Cấu hình **Custom SMTP** để gửi email xác nhận/khôi phục tới người dùng thực tế. Dịch vụ email mặc định của Supabase có giới hạn và chỉ gửi tới các địa chỉ được cho phép, thường là thành viên project; không phù hợp để mở đăng ký rộng rãi.
+- Tắt **Confirm email** trong Authentication → Sign In / Providers → Email để đăng ký xong đăng nhập ngay. Đây là cấu hình ở Supabase, không phải một dòng chữ trong giao diện.
+- Sau khi có domain Production của Vercel, đặt **Site URL** và **Redirect URLs** trong URL Configuration thành domain đó, ví dụ `https://vape-hub-kaitunrace.vercel.app`.
+- Chức năng quên mật khẩu vẫn cần SMTP. Nếu dùng tính năng này, cấu hình Custom SMTP cho email khôi phục.
 - Đặt giới hạn và chính sách mật khẩu trong Supabase phù hợp nhu cầu. Giao diện và backend của source yêu cầu mật khẩu đăng ký mới ít nhất 12 ký tự.
 
-URL redirect khớp domain là cần thiết cho liên kết xác nhận email và quên mật khẩu. Source nhận callback, xác minh session với Supabase rồi chuyển access/refresh token sang cookie HttpOnly.
+URL redirect khớp domain là cần thiết cho liên kết quên mật khẩu. Source nhận callback, xác minh session với Supabase rồi chuyển access/refresh token sang cookie HttpOnly.
 
 ## 3. Upload GitHub và import Vercel
 
@@ -52,8 +52,8 @@ SUPABASE_PUBLISHABLE_KEY=sb_publishable_rXn91YlS7RWI4WyvK4D_zQ_UJYVQ5Y9
 1. Mở domain Vercel.
 2. Bấm **Tạo tài khoản**.
 3. Điền email, mật khẩu từ 12 ký tự và xác nhận mật khẩu.
-4. Mở email, bấm xác nhận.
-5. Đăng nhập bằng tài khoản vừa tạo.
+4. Sau khi tạo thành công, web mở tài khoản ngay.
+5. Tài khoản đã tạo trước lúc tắt Confirm email có thể cần quản trị viên kích hoạt trong Authentication → Users.
 
 Nếu email không đến, kiểm tra Custom SMTP, hộp thư spam, Auth logs, Site URL và Redirect URLs. Không chia sẻ mật khẩu hoặc đăng nhập cùng một email cho nhiều người nếu muốn tách dữ liệu.
 
@@ -72,7 +72,7 @@ Ví dụ cấu hình:
 getgenv().Kurinian = getgenv().Kurinian or {}
 getgenv().Kurinian.Web = {
     Enabled = true,
-    Url = "https://YOUR-VERCEL-DOMAIN",
+    Url = "https://vape-hub-kaitunrace.vercel.app",
     Key = "vh_TOKEN_RIENG_CUA_BAN",
     Interval = 10
 }
@@ -104,7 +104,7 @@ Các cơ chế trên không đồng nghĩa với cam kết bảo mật tuyệt �
 - Thu hồi token, các POST mới dùng token đó phải nhận 401.
 - Đăng xuất rồi mở lại dashboard: cần đăng nhập hoặc nhận lại session hợp lệ; dữ liệu không nằm trong HTML tĩnh.
 
-Project Supabase đã được kiểm tra đọc Auth settings: email sign-in và signup đang bật. Source/schema chưa được cài trực tiếp vào project của bạn vì publishable key không cấp quyền thay schema hay cấu hình SMTP.
+Để dùng chế độ đăng ký ngay, Auth settings phải có mailer_autoconfirm=true. Nếu tùy chọn vẫn tắt, backend báo đăng ký chưa sẵn sàng và không tạo thêm tài khoản chờ email. Source/schema chưa được cài trực tiếp vào project của bạn vì publishable key không cấp quyền thay schema hay cấu hình SMTP.
 
 ## 8. Tests và sửa giao diện
 
@@ -112,7 +112,7 @@ Project Supabase đã được kiểm tra đọc Auth settings: email sign-in v�
 python3 -m unittest discover -s tests -v
 ```
 
-12 kiểm tra API: cookie, refresh, CSRF, user scope, thu hồi token, callback khác user, và không gửi token thô tới database.
+13 kiểm tra API: cookie, refresh, CSRF, user scope, thu hồi token, callback khác user, và không gửi token thô tới database.
 
 21 kiểm tra database đã chạy trên embedded Postgres bằng PGlite: apply SQL hai lần, RLS A/B, token private, owner giả, replay, giữ V3, rotation/revocation và rate limit. Có thể tự chạy lại:
 
@@ -143,3 +143,7 @@ Tài liệu chính thức:
 - https://supabase.com/docs/guides/database/postgres/row-level-security
 - https://supabase.com/docs/guides/database/functions
 - https://vercel.com/docs/functions/runtimes/python/api-directory
+
+## Tên miền đích
+
+Tên project/domain mong muốn là `vape-hub-kaitunrace` / `https://vape-hub-kaitunrace.vercel.app`. Đổi Project Name trong Vercel Settings → General và kiểm tra domain trong Settings → Domains. Thay tên package trong source không tự đổi domain Vercel. Sau khi domain hoạt động, cập nhật Site URL/Redirect URLs ở Supabase.

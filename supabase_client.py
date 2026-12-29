@@ -60,10 +60,10 @@ class Supabase:
             if 'INVALID_SNAPSHOT' in code:
                 raise ApiError(400, 'Dữ liệu account không hợp lệ.') from None
             if error.code in (401, 403) or 'AUTH_REQUIRED' in code:
-                raise ApiError(401, 'Phiên đăng nhập không hợp lệ hoặc email chưa xác nhận.') from None
+                raise ApiError(401, 'Phiên đăng nhập không hợp lệ.') from None
             if path.startswith('/auth/'):
                 known = {'Invalid login credentials':'Email hoặc mật khẩu không đúng.',
-                         'Email not confirmed':'Hãy xác nhận email trước khi đăng nhập.',
+                         'Email not confirmed':'Tài khoản này chưa được kích hoạt.',
                          'User already registered':'Không thể tạo tài khoản với thông tin này.',
                          'Signups not allowed for this instance':'Project chưa bật đăng ký.',
                          'Unable to validate email address: invalid format':'Email không hợp lệ.'}
@@ -78,7 +78,7 @@ class Supabase:
     def user(self, jwt):
         user = self.request('/auth/v1/user', jwt=jwt)
         if not user.get('id') or not user.get('email_confirmed_at'):
-            raise ApiError(401, 'Cần đăng nhập và xác nhận email.')
+            raise ApiError(401, 'Cần đăng nhập bằng tài khoản đã được kích hoạt.')
         return user
 
     def accounts(self, jwt):

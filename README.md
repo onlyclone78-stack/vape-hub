@@ -2,7 +2,7 @@
 
 Full source GitHub → Vercel, Supabase Auth, email signup/login/recovery, per-user POST token and database RLS. Dashboard vẫn có khung nhiều account, stats và ảnh 7 race, tiến độ V3 và lịch sử.
 
-Đọc **DEPLOY.md** để triển khai. Chạy **database/schema.sql** mới trước khi đăng nhập và tạo token. Cấu hình Site URL/Redirect URLs và SMTP trong Supabase để người dùng xác nhận email được.
+Đọc **DEPLOY.md** để triển khai. Chạy **database/schema.sql** mới trước khi đăng nhập và tạo token. Tắt Confirm email trong Supabase để tạo tài khoản xong đăng nhập ngay. Quên mật khẩu vẫn cần SMTP. Tên miền đích: https://vape-hub-kaitunrace.vercel.app.
 
 Source đã đặt project URL/publishable key được cung cấp. Token POST riêng tạo trong dashboard sau đăng nhập; không dùng token chung.
 

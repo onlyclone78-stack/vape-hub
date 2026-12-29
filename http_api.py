@@ -123,9 +123,12 @@ class ApiHandler(BaseHTTPRequestHandler):
                     client.request('/auth/v1/recover?redirect_to='+quote(self.origin(),safe=''),{'email':email})
                     return self.reply(200,{'message':'Nếu email hợp lệ, hướng dẫn khôi phục sẽ được gửi tới hộp thư.'})
                 if action=='signup':
+                    auth_settings=client.request('/auth/v1/settings')
+                    if auth_settings.get('mailer_autoconfirm') is not True:
+                        raise ApiError(503,'Đăng ký chưa sẵn sàng. Vui lòng thử lại sau.')
                     result=client.request('/auth/v1/signup?redirect_to='+quote(self.origin(),safe=''),{'email':email,'password':password})
-                    if not result.get('access_token'):
-                        return self.reply(200,{'confirmationRequired':True,'message':'Kiểm tra email để xác nhận đăng ký rồi đăng nhập.'})
+                    if not result.get('access_token') or not result.get('refresh_token'):
+                        raise ApiError(503,'Chưa tạo được phiên đăng nhập. Vui lòng thử lại.')
                 else:
                     result=client.request('/auth/v1/token?grant_type=password',{'email':email,'password':password})
                 access=self.set_session(result);user=client.user(access)

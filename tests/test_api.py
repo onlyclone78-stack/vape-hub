@@ -17,12 +17,15 @@ class FakeSupabase:
     users={'jwt-a':{'id':'owner-a','email':'a@example.test','email_confirmed_at':'2026-01-01'},'jwt-b':{'id':'owner-b','email':'b@example.test','email_confirmed_at':'2026-01-01'}}
     tokens={}
     writes=[]
+    auto_confirm=True
+    signup_calls=0
 
     def user(self,jwt):
         if jwt not in self.users:raise ApiError(401,'Invalid session')
         return self.users[jwt]
 
     def request(self,path,body=None,jwt=None,method=None):
+        if path=='/auth/v1/settings':return {'mailer_autoconfirm':self.auto_confirm}
         if path.startswith('/auth/v1/token?grant_type=password'):
             user='a' if body['email']=='a@example.test' else 'b'
             if body['password']!='test-password-123':raise ApiError(400,'Email hoặc mật khẩu không đúng.')
@@ -32,7 +35,8 @@ class FakeSupabase:
             if user not in ('a','b'):raise ApiError(401,'Invalid refresh')
             return {'access_token':'jwt-'+user,'refresh_token':'refresh-'+user,'expires_in':3600}
         if path.startswith('/auth/v1/signup'):
-            return {'user':{'id':'pending'}}
+            type(self).signup_calls+=1
+            return {'access_token':'jwt-a','refresh_token':'refresh-a','expires_in':3600}
         if path.startswith('/auth/v1/recover') or path.startswith('/auth/v1/logout'):
             return {}
         if path=='/auth/v1/user' and method=='PUT':
@@ -74,7 +78,7 @@ def call(endpoint,method='GET',body=None,cookie='',origin='https://vape.example'
 
 
 class AuthTests(unittest.TestCase):
-    def setUp(self):FakeSupabase.tokens={};FakeSupabase.writes=[]
+    def setUp(self):FakeSupabase.tokens={};FakeSupabase.writes=[];FakeSupabase.auto_confirm=True;FakeSupabase.signup_calls=0
 
     def test_login_uses_httponly_secure_cookie(self):
         result=call('auth','POST',{'action':'login','email':'a@example.test','password':'test-password-123'})
@@ -115,10 +119,20 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(call('telemetry','POST',{},bearer=token_a)['status'],401)
         self.assertEqual(call('telemetry','POST',{},bearer=token_b)['status'],200)
 
-    def test_signup_confirmation_and_password_policy(self):
+    def test_signup_returns_session_and_enforces_password_policy(self):
         self.assertEqual(call('auth','POST',{'action':'signup','email':'a@example.test','password':'short'})['status'],400)
         result=call('auth','POST',{'action':'signup','email':'a@example.test','password':'test-password-123'})
-        self.assertTrue(result['body']['confirmationRequired']);self.assertNotIn('Set-Cookie',result)
+        self.assertEqual(result['status'],200)
+        self.assertEqual(result['body']['user']['id'],'owner-a')
+        self.assertNotIn('confirmationRequired',result['body'])
+        self.assertIn('Set-Cookie',result)
+
+    def test_signup_does_not_create_pending_account_when_provider_requires_confirmation(self):
+        FakeSupabase.auto_confirm=False
+        result=call('auth','POST',{'action':'signup','email':'a@example.test','password':'test-password-123'})
+        self.assertEqual(result['status'],503)
+        self.assertEqual(FakeSupabase.signup_calls,0)
+        self.assertNotIn('Set-Cookie',result)
 
     def test_callback_rejects_mismatched_identity(self):
         result=call('auth','POST',{'action':'callback','access_token':'jwt-a','refresh_token':'refresh-b'})
