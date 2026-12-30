@@ -1,4 +1,4 @@
-# Vape Hub V2 — Đăng ký, đăng nhập và token POST riêng
+# Vape Hub V3 — Đăng ký, đăng nhập và token POST riêng
 
 Bộ source mới dành cho GitHub → Vercel. Mỗi người đăng ký bằng email và mật khẩu, có workspace riêng, chỉ đọc account Roblox của mình. Token POST riêng được sinh ngẫu nhiên khi người dùng bấm tạo token sau khi đăng nhập.
 
@@ -74,7 +74,8 @@ getgenv().Kurinian.Web = {
     Enabled = true,
     Url = "https://vape-hub-kaitunrace.vercel.app",
     Key = "vh_TOKEN_RIENG_CUA_BAN",
-    Interval = 10
+    Interval = 10,
+    NotifyV3 = true
 }
 ```
 
@@ -87,7 +88,7 @@ Mỗi người có một token đang hoạt động. Dùng token đó trên các
 - Web A đọc bằng session của A, RLS chỉ trả hàng `owner_id = auth.uid()`.
 - Token POST ánh xạ đến chủ sở hữu trong schema private. Không tin `owner_id` hoặc email do Lua gửi lên.
 - Hai người có thể theo dõi cùng Roblox UserId trong hai workspace riêng mà không ghi đè nhau.
-- Token POST chỉ có quyền gửi telemetry; không dùng token đó để đọc dashboard hoặc quản lý token.
+- Token POST chỉ có quyền gửi telemetry và báo hoàn tất V3; không dùng token đó để đọc dashboard hoặc quản lý token.
 - Session nằm trong cookie **HttpOnly, Secure, SameSite=Lax** trên Production. API tự refresh session; frontend không lưu access/refresh token vào localStorage/sessionStorage.
 - POST đăng nhập và thay/thu hồi token kiểm tra Origin cùng domain, header riêng và Content-Type JSON để chặn CSRF. API dashboard không mở CORS.
 - Header CSP giới hạn script về cùng domain; JavaScript nằm trong file riêng, không dùng inline script. Có thêm X-Frame-Options, Referrer-Policy và HTTPS headers.
@@ -98,13 +99,13 @@ Các cơ chế trên không đồng nghĩa với cam kết bảo mật tuyệt �
 
 ## 7. Kiểm tra sau deploy
 
-- `/api/health` trả version 2 và auth `supabase`.
+- `/api/health` trả version 3 và auth `supabase`.
 - Chưa đăng nhập: `/api/accounts` và `/api/token` phải trả 401.
 - Tạo hai tài khoản email khác nhau, đăng nhập bằng hai trình duyệt/profile riêng. Mỗi bên tạo token riêng và gửi Lua; account của bên còn lại không xuất hiện.
 - Thu hồi token, các POST mới dùng token đó phải nhận 401.
 - Đăng xuất rồi mở lại dashboard: cần đăng nhập hoặc nhận lại session hợp lệ; dữ liệu không nằm trong HTML tĩnh.
 
-Để dùng chế độ đăng ký ngay, Auth settings phải có mailer_autoconfirm=true. Nếu tùy chọn vẫn tắt, backend báo đăng ký chưa sẵn sàng và không tạo thêm tài khoản chờ email. Source/schema chưa được cài trực tiếp vào project của bạn vì publishable key không cấp quyền thay schema hay cấu hình SMTP.
+Để dùng chế độ đăng ký ngay, Auth settings phải có mailer_autoconfirm=true. Nếu tùy chọn vẫn tắt, backend báo đăng ký chưa sẵn sàng và không tạo thêm tài khoản chờ email. Publishable key không cấp quyền thay schema hay cấu hình SMTP; các thay đổi này cần quyền quản trị Supabase.
 
 ## 8. Tests và sửa giao diện
 
@@ -112,9 +113,9 @@ Các cơ chế trên không đồng nghĩa với cam kết bảo mật tuyệt �
 python3 -m unittest discover -s tests -v
 ```
 
-13 kiểm tra API: cookie, refresh, CSRF, user scope, thu hồi token, callback khác user, và không gửi token thô tới database.
+20 kiểm tra API: cookie, refresh, CSRF, user scope, thu hồi token, callback khác user, và không gửi token thô tới database.
 
-21 kiểm tra database đã chạy trên embedded Postgres bằng PGlite: apply SQL hai lần, RLS A/B, token private, owner giả, replay, giữ V3, rotation/revocation và rate limit. Có thể tự chạy lại:
+43 kiểm tra database đã chạy trên embedded Postgres bằng PGlite: apply SQL hai lần, RLS A/B, token private, owner giả, replay, giữ V3, rotation/revocation và rate limit. Có thể tự chạy lại:
 
 ```bash
 npm install --no-save @electric-sql/pglite
@@ -147,3 +148,32 @@ Tài liệu chính thức:
 ## Tên miền đích
 
 Tên project/domain mong muốn là `vape-hub-kaitunrace` / `https://vape-hub-kaitunrace.vercel.app`. Đổi Project Name trong Vercel Settings → General và kiểm tra domain trong Settings → Domains. Thay tên package trong source không tự đổi domain Vercel. Sau khi domain hoạt động, cập nhật Site URL/Redirect URLs ở Supabase.
+
+
+## V3: Group và thông báo Discord
+
+Với database V2 đã có dữ liệu, chạy `database/migrations/003_groups_webhooks.sql` một lần trước khi deploy source V3. Với project mới, chạy toàn bộ `database/schema.sql`. Migration có thể chạy lại; không xóa account hay tiến độ.
+
+Trong Vercel → Environment Variables, thêm **Secret**, chỉ ở Production:
+
+```text
+DISCORD_WEBHOOK_URL=<Discord webhook URL riêng của bạn>
+```
+
+URL này không được đưa vào GitHub, HTML, JavaScript hay Lua. API chỉ dùng HTTPS trên `discord.com/api/webhooks/…`, không nhận URL đích, embed, content, user hay role mention từ client. `allowed_mentions` khóa mọi loại ping và API tự xây thông báo từ snapshot đã lưu theo chủ token. Không có endpoint test gửi tùy ý.
+
+Ở dashboard, vào Tài khoản để tạo/đổi tên/màu group, chọn nhiều account để chuyển group, thêm ghi chú và yêu thích. Group có tổng số account done/chưa done và tiến độ race. Bộ lọc Done yêu cầu có ít nhất một race trong config và tất cả race đó có `verified=true`, không dựa riêng vào state do client gửi.
+
+Beli left / Fragments left là `max(0, target hiện tại - số dư)`, không phải ước tính chi phí cho toàn bộ quest tương lai. Dữ liệu chưa đọc được hiển thị dấu `—`.
+
+Lua dùng cùng `Web.Url` và `Web.Key` cho `/api/telemetry` và `/api/webhook`. `NotifyV3=true` bật thông báo. Race đã có ở snapshot đầu không gửi hàng loạt; chỉ hoàn tất mới được đưa vào queue. Bản full gọi reporter ngay sau kiểm tra thành công V3. Queue local chỉ lưu tên race, không lưu key. DB giữ event theo workspace/account/race, khóa lease chống gửi đồng thời và lưu trạng thái sent chống gửi lặp qua rerun/hop. Event pending được trả cùng telemetry để lần chạy sau tiếp tục retry. Discord 429 được tôn trọng theo retry_after.
+
+Giao diện Discord hiển thị trạng thái thông báo và cho tắt ở từng workspace. Sự kiện là thông tin do Lua cung cấp, không phải chứng nhận độc lập từ Roblox. Khi mạng ngắt đúng lúc Discord đã nhận nhưng server chưa ghi sent, lần retry có thể gửi lại; không có giao dịch nguyên tử giữa Discord và database.
+
+```bash
+npm test
+node tests/database.test.mjs
+LUAU_BIN=/path/to/luau python3 tests/run_reporter.py
+```
+
+`/api/groups` dùng cookie đăng nhập, CSRF cùng origin; ingest token không đọc hay sửa group. `/api/webhook` chỉ POST với Bearer token. Không gửi test message vào Discord trong bộ test tự động; request bên ngoài được mock.

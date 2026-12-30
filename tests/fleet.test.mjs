@@ -1,0 +1,24 @@
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const source=await readFile(new URL('../dist/assets/app.js',import.meta.url),'utf8');
+const element={addEventListener(){},innerHTML:'',classList:{add(){},remove(){},toggle(){}},style:{},setAttribute(){}};
+const context=vm.createContext({console,URLSearchParams,URL,Intl,Date,Set,Map,Number,Math,JSON,String,Array,Object,location:{origin:'https://vape-hub-kaitunrace.vercel.app',hash:'',pathname:'/',search:''},document:{querySelector(){return element},querySelectorAll(){return []},addEventListener(){},documentElement:{dataset:{}},body:{style:{}}},localStorage:{getItem(){return null},setItem(){}},sessionStorage:{removeItem(){}},setTimeout(){},setInterval(){},clearTimeout(){}});
+vm.runInContext(source.replace('bootAuth();','')+'\nglobalThis.fleetTest={state,progress,complete,deficit,fleetAccounts,fleetPanel,groupRail,fleetAccountCard};',context);
+const {state,progress,complete,deficit,fleetAccounts,fleetPanel,groupRail,fleetAccountCard}=context.fleetTest;
+function account(id,verified,config=['Human','Ghoul']){return {account:{userId:id,username:'Account_'+id,displayName:'Account '+id},configuredRaces:config,races:{Human:{verified:verified>0,level:verified>0?3:1},Ghoul:{verified:verified>1,level:2}},stats:{beli:100*id,fragments:null,level:2600},targetBeli:500,targetFragments:5000,session:{elapsed:10},updatedAt:Date.now(),state:'completed',phase:'Upgrade V3',meta:{groupId:'a',favorite:false,note:''}}}
+const a=account(1,1),b=account(2,2),empty=account(3,0,[]);
+state.accounts=[a,b,empty];state.groups=[{id:'a',name:'Team <script>',color:'#b69bff'},{id:'empty',name:'Empty',color:'#80dcba'}];
+assert.equal(progress(a).completed,1);assert.equal(complete(a),false);assert.equal(complete(b),true);assert.equal(complete(empty),false);
+assert.equal(deficit(a,'beli','targetBeli'),400);assert.equal(deficit(a,'fragments','targetFragments'),null);
+state.fleetFilter='complete';assert.deepEqual(Array.from(fleetAccounts(),a=>a.account.userId),[2]);
+state.fleetFilter='pending';assert.deepEqual(Array.from(fleetAccounts(),a=>a.account.userId).sort(),[1,3]);
+state.fleetFilter='all';state.sort='beli';assert.deepEqual(Array.from(fleetAccounts(),a=>a.account.userId),[3,2,1]);
+state.group='empty';assert.equal(fleetAccounts().length,0);assert.ok(groupRail().includes('EMPTY'));
+state.group='all';state.fleetQuery='team <script>';assert.equal(fleetAccounts().length,3);
+a.meta.note='<img src=x onerror=alert(1)> & @everyone';
+assert.ok(fleetAccountCard(a).includes('&lt;img src=x onerror=alert(1)&gt; &amp; @everyone'));assert.ok(!fleetAccountCard(a).includes('<img src=x'));
+assert.ok(fleetPanel().includes('Team &lt;script&gt;'));assert.ok(fleetPanel().includes('Fragments left: <b>—</b>'));
+state.checked.add(1);assert.ok(fleetPanel().includes('1 đã chọn'));
+state.accounts=[];state.groups=[];state.fleetQuery='';assert.ok(fleetPanel().includes('Workspace đang trống'));
+console.log('PASS fleet progress, grouping, empty state, sorting, filters, missing balances, bulk selection and XSS escaping');

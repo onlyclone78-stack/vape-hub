@@ -19,7 +19,7 @@ class LocalHandler(SimpleHTTPRequestHandler):
         path=urlsplit(self.path).path
         if not path.startswith('/api/'):return False
         name=path.removeprefix('/api/')
-        if name not in ('auth','token','accounts','health','telemetry'):
+        if name not in ('auth','token','accounts','health','telemetry','groups','webhook'):
             self.send_error(404);return True
         from http_api import ApiHandler
         original=self.__class__

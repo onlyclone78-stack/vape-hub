@@ -8,9 +8,33 @@ do
 	local run = env.Get6V3Run
 	local started = os.clock()
 	local runId = httpService:GenerateGUID(false)
-	local state = { Active = true, Sequence = 0, Failures = 0, Status = "Waiting for Web config" }
+	local state = { Active = true, Sequence = 0, Failures = 0, Pending = {}, Status = "Waiting for Web config" }
 	env.__VapeHubReporter = state
 	local names = { "Human", "Mink", "Fishman", "Skypiea", "Ghoul", "Cyborg", "Draco" }
+	local queueFile = "VapeHub_V3_Notifications_" .. player.UserId .. ".json"
+	local function savePending()
+		if writefile then
+			pcall(function()
+				local namesToSave = {}
+				for name in pairs(state.Pending) do
+					table.insert(namesToSave, name)
+				end
+				writefile(queueFile, httpService:JSONEncode(namesToSave))
+			end)
+		end
+	end
+	if readfile then
+		pcall(function()
+			local saved = httpService:JSONDecode(readfile(queueFile))
+			if type(saved) == "table" then
+				for _, name in ipairs(saved) do
+					if table.find(names, name) then
+						state.Pending[name] = { NextAt = 0 }
+					end
+				end
+			end
+		end)
+	end
 	local function value(parent, name)
 		local object = parent and parent:FindFirstChild(name)
 		if not object then
@@ -117,7 +141,13 @@ do
 			targetFragments = flow.TargetFragments or 0,
 		}
 	end
-	function state.PostOnce()
+	local function responseBody(response)
+		local ok, body = pcall(function()
+			return httpService:JSONDecode(response.Body or response.body or "")
+		end)
+		return ok and type(body) == "table" and body or nil
+	end
+	local function post()
 		local config = env.Kurinian and env.Kurinian.Web
 		if type(config) ~= "table" or config.Enabled == false or type(config.Url) ~= "string" or config.Url == "" then
 			state.Status = "Waiting for Web config"
@@ -137,26 +167,104 @@ do
 		if not payload or env.Get6V3Run ~= run or not state.Active then
 			return false
 		end
-		local url = config.Url:gsub("/+$", "")
-		if not url:match("/api/telemetry$") then
-			url ..= "/api/telemetry"
+		local baseline = state.Seen == nil
+		state.Seen = state.Seen or {}
+		for _, name in ipairs(payload.configuredRaces) do
+			if payload.races[name].verified then
+				if not baseline and not state.Seen[name] and config.NotifyV3 ~= false then
+					state.Pending[name] = state.Pending[name] or { NextAt = 0 }
+				end
+				state.Seen[name] = true
+			end
 		end
+		savePending()
+		local base = config.Url:gsub("/+$", ""):gsub("/api/telemetry$", "")
+		if not base:match("^https://[%w%.%-]+$") then
+			state.Status = "Use an HTTPS Web URL"
+			return false
+		end
+		local headers =
+			{ ["Content-Type"] = "application/json", Authorization = "Bearer " .. tostring(config.Key or "") }
 		local response = transport({
-			Url = url,
+			Url = base .. "/api/telemetry",
 			Method = "POST",
-			Headers = { ["Content-Type"] = "application/json", Authorization = "Bearer " .. tostring(config.Key or "") },
+			Headers = headers,
 			Body = httpService:JSONEncode(payload),
 		})
 		local status = tonumber(response and (response.StatusCode or response.status)) or 0
 		state.LastHttpStatus = status
-		if status >= 200 and status < 300 then
-			state.Failures, state.Status, state.LastError = 0, "Connected", nil
-			state.LastSuccess = os.time()
-			return true
+		local result = response and responseBody(response)
+		if status < 200 or status >= 300 or not result or result.ok ~= true then
+			state.Status, state.LastError = "Retrying", "HTTP " .. status
+			return false
 		end
-		state.Status, state.LastError = "Retrying", "HTTP " .. status
-		return false
+		state.Failures, state.Status, state.LastError = 0, "Connected", nil
+		state.LastSuccess = os.time()
+		if config.NotifyV3 ~= false then
+			if type(result.pendingRaces) == "table" then
+				for _, name in ipairs(result.pendingRaces) do
+					if table.find(payload.configuredRaces, name) and payload.races[name].verified then
+						state.Pending[name] = state.Pending[name] or { NextAt = 0 }
+					end
+				end
+			end
+			for _, name in ipairs(payload.configuredRaces) do
+				local pending = state.Pending[name]
+				if pending and payload.races[name].verified and os.time() >= pending.NextAt then
+					local ok, notification = pcall(transport, {
+						Url = base .. "/api/webhook",
+						Method = "POST",
+						Headers = headers,
+						Body = httpService:JSONEncode({ userId = player.UserId, race = name }),
+					})
+					local code = ok and tonumber(notification and (notification.StatusCode or notification.status)) or 0
+					local body = ok and notification and responseBody(notification)
+					if
+						code
+						and code >= 200
+						and code < 300
+						and body
+						and body.ok
+						and (body.status == "sent" or body.status == "disabled")
+					then
+						state.Pending[name] = nil
+						state.NotificationStatus = body.status
+						savePending()
+					else
+						local retry = tonumber(body and body.retryAfter) or 30
+						pending.NextAt = os.time() + math.clamp(retry, 5, 3600)
+						state.NotificationStatus = "Retrying V3 notification"
+					end
+				end
+			end
+		end
+		return true
 	end
+	function state.PostOnce()
+		if state.Busy then
+			return false
+		end
+		state.Busy = true
+		local ok, result = pcall(post)
+		state.Busy = false
+		if not ok then
+			state.Status, state.LastError = "Retrying", "Request failed"
+			return false
+		end
+		return result
+	end
+	function state.NotifyRace(name)
+		local flow = env.Get6V3Progress
+		name = flow and flow.Normalize(name)
+		local config = env.Kurinian and env.Kurinian.Web
+		if not name or type(config) ~= "table" or config.NotifyV3 == false or not flow.Owned[name] then
+			return false
+		end
+		state.Pending[name] = state.Pending[name] or { NextAt = 0 }
+		savePending()
+		return state.PostOnce()
+	end
+
 	task.spawn(function()
 		while state.Active and env.__VapeHubReporter == state and env.Get6V3Run == run do
 			local config = env.Kurinian and env.Kurinian.Web

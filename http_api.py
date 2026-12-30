@@ -98,7 +98,7 @@ class ApiHandler(BaseHTTPRequestHandler):
     def dispatch(self, method):
         client=Supabase()
         if self.endpoint=='health':
-            return self.reply(200,{'service':'vape-hub','version':2,'auth':'supabase','storage':'supabase','configured':True})
+            return self.reply(200,{'service':'vape-hub','version':3,'auth':'supabase','storage':'supabase','configured':True})
         if self.endpoint=='telemetry':
             if method!='POST':raise ApiError(405,'Dùng POST cho telemetry.')
             auth=self.headers.get('Authorization','')
@@ -107,6 +107,12 @@ class ApiHandler(BaseHTTPRequestHandler):
             try:result=client.ingest(auth[7:],data)
             except (ValueError,TypeError,OverflowError):raise ApiError(400,'Snapshot không hợp lệ.') from None
             return self.reply(200,result)
+        if self.endpoint=='webhook':
+            if method!='POST':raise ApiError(405,'Dùng POST cho webhook.')
+            auth=self.headers.get('Authorization','')
+            if not auth.startswith('Bearer vh_') or not 40<=len(auth[7:])<=80:raise ApiError(401,'Token POST không hợp lệ.')
+            from discord_notify import deliver
+            return self.reply(200,deliver(client,auth[7:],self.body(1024)))
         if self.endpoint=='auth':
             if method=='GET':
                 _,user=self.identity(client)
@@ -158,6 +164,12 @@ class ApiHandler(BaseHTTPRequestHandler):
             if method!='GET':raise ApiError(405,'Dùng GET cho accounts.')
             access,_=self.identity(client)
             return self.reply(200,client.accounts(access))
+        if self.endpoint=='groups':
+            if method not in ('GET','POST'):raise ApiError(405,'Method không hỗ trợ.')
+            if method=='POST':self.csrf()
+            access,_=self.identity(client)
+            if method=='GET':return self.reply(200,client.workspace(access))
+            return self.reply(200,client.edit_workspace(access,self.body()))
         if self.endpoint=='token':
             if method=='POST':self.csrf()
             access,_=self.identity(client)

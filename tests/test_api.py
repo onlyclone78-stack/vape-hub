@@ -62,7 +62,7 @@ class FakeSupabase:
         self.writes.append((owner,payload));return {'ok':True,'accepted':True}
 
 
-def call(endpoint,method='GET',body=None,cookie='',origin='https://vape.example',csrf=True,bearer=''):
+def call(endpoint,method='GET',body=None,cookie='',origin='https://vape.example',csrf=True,bearer='',client_class=FakeSupabase):
     handler=ApiHandler.__new__(ApiHandler);handler.endpoint=endpoint
     raw=json.dumps(body).encode() if body is not None else b''
     headers=Message()
@@ -72,7 +72,7 @@ def call(endpoint,method='GET',body=None,cookie='',origin='https://vape.example'
     sent={};handler.send_response=lambda status:sent.update(status=status)
     handler.send_header=lambda key,value:sent.setdefault(key,[]).append(value)
     handler.end_headers=lambda:None
-    with patch('http_api.Supabase',FakeSupabase):handler.run(method)
+    with patch('http_api.Supabase',client_class):handler.run(method)
     sent['body']=json.loads(handler.wfile.getvalue())
     return sent
 

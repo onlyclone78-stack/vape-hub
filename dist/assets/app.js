@@ -11,6 +11,8 @@ const RACES=[
 {id:'Draco',name:'Draco',ability:'Primordial Reign',title:'Ancient Flame',color:'#d99c7a',quest:'Hoàn thành Ascension V3 với Dragon Wizard.'}
 ];
 const ICONS={
+star:'<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z"/>',
+note:'<path d="M5 3h14v14l-4 4H5V3Zm10 18v-4h4M8 8h8M8 12h6"/>',
 grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
 users:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/><circle cx="9" cy="7" r="4"/>',
 layers:'<path d="m12 3 10 5-10 5L2 8l10-5ZM2 12l10 5 10-5M2 16l10 5 10-5"/>',
@@ -44,14 +46,14 @@ const initials=s=>String(s||'?').replace(/[^a-zA-Z0-9]/g,'').slice(0,2).toUpperC
 function elapsed(n){n=Math.max(0,Math.floor(n||0));return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(v=>String(v).padStart(2,'0')).join(':')}
 function relative(t){let n=Math.max(0,Math.floor((Date.now()-t)/1000));return n<10?'Vừa xong':n<60?n+' giây trước':n<3600?Math.floor(n/60)+' phút trước':Math.floor(n/3600)+' giờ trước'}
 function clockLabel(t){return new Date(t).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})}
-const state={demo:false,accounts:[],selected:null,view:'overview',filter:'all',fleetFilter:'all',fleetQuery:'',search:'',paused:false,lastSync:Date.now(),error:null,connection:{url:location.origin}};
+const state={groups:[],group:'all',sort:'updated',fleetRace:'',checked:new Set(),notifications:[],webhookEnabled:true,webhookConfigured:false,mutationVersion:0,demo:false,accounts:[],selected:null,view:'overview',filter:'all',fleetFilter:'all',fleetQuery:'',search:'',paused:false,lastSync:Date.now(),error:null,connection:{url:location.origin}};
 try{sessionStorage.removeItem('vapeConnection')}catch{}
 function selected(){return state.accounts.find(a=>a.account.userId===state.selected)||state.accounts[0]}
-function progress(a){return a.progress||{completed:0,required:0,remaining:0,allVerified:0}}
+function progress(a){const required=a.configuredRaces||[],completed=required.filter(id=>a.races[id]?.verified===true).length;return {completed,required:required.length,remaining:required.length-completed,allVerified:RACES.filter(r=>a.races[r.id]?.verified===true).length}}
 function meta(id){return RACES.find(r=>r.id===id)||{id:null,name:'Đang đọc race',color:'#ad8bfa'}}
 function activeLevel(a,id){return a.races[id]?.verified?3:a.races[id]?.level}
 function online(a){return state.demo?a.online:(Date.now()-a.updatedAt<60000&&a.state!=='stopped')}
-function statePill(a){return a.state==='stopped'?'<span class="status-pill gray">Đã dừng</span>':a.state==='waiting'&&online(a)?'<span class="status-pill">Đang chờ</span>':a.state==='completed'?'<span class="status-pill green">'+icon('check')+'Hoàn tất</span>':online(a)?'<span class="status-pill">Đang chạy</span>':'<span class="status-pill gray">Offline</span>'}
+function statePill(a){return a.state==='stopped'?'<span class="status-pill gray">Đã dừng</span>':a.state==='waiting'&&online(a)?'<span class="status-pill">Đang chờ</span>':complete(a)?'<span class="status-pill green">'+icon('check')+'Hoàn tất</span>':online(a)?'<span class="status-pill">Đang chạy</span>':'<span class="status-pill gray">Offline</span>'}
 function modeTag(){return '<span class="demo-tag">'+(state.demo?'DỮ LIỆU MẪU':'LIVE DATA')+'</span>'}
 function pageIntro(title,desc){return '<div class="page-intro"><div><div class="eyebrow">VAPE HUB '+modeTag()+'</div><h1>'+esc(title)+'</h1></div><div class="intro-actions"><button class="btn" data-action="export">'+icon('download')+'Xuất dữ liệu</button><button class="btn btn-primary" data-action="connect">'+icon('link')+'Workspace'+'</button></div></div>'}
 function raceCard(r,a){
@@ -73,8 +75,8 @@ function overview(a){
  const p=progress(a),r=meta(a.activeRace||a.currentRace),lv=activeLevel(a,r.id),percent=p.required?p.completed/p.required:0;
  const mini=RACES.map(r=>'<div class="mini-race '+(a.races[r.id]?.verified?'done':'')+'" title="'+r.name+'"><img src="'+ART[r.id]+'" alt="'+r.name+'" width="25" height="25"></div>').join('');
  const diff=a.history?.length>1&&a.history[0].beli!=null&&a.stats.beli!=null?a.stats.beli-a.history[0].beli:null;
- const summary=[{name:'Beli',value:fmt(a.stats.beli),icon:'coin',foot:a.targetBeli?'Mục tiêu: '+fmt(a.targetBeli):diff!=null?'<span class="'+(diff>=0?'positive':'')+'">'+(diff>=0?'+':'')+short(diff)+'</span> so với mốc đầu':'Chờ dữ liệu lịch sử'},
- {name:'Fragments',value:fmt(a.stats.fragments),icon:'diamond',foot:a.targetFragments?'Mục tiêu: '+fmt(a.targetFragments):'Không farm fragment khi không cần'},
+ const summary=[{name:'Beli',value:fmt(a.stats.beli),icon:'coin',foot:'Beli left: '+fmt(deficit(a,'beli','targetBeli'))},
+ {name:'Fragments',value:fmt(a.stats.fragments),icon:'diamond',foot:'Fragments left: '+fmt(deficit(a,'fragments','targetFragments'))},
  {name:'Cấp độ account',value:fmt(a.stats.level),icon:'level',foot:'Sea '+(a.sea||'—')+' · '+esc(a.stats.fruit||'Chưa đọc được fruit')},
  {name:'Thời gian chạy',value:elapsed(a.session.elapsed),icon:'clock',foot:online(a)?'<span class="positive">Đã kết nối</span> · '+(a.stats.ping==null?'—':a.stats.ping+' ms'):'Lần cuối: '+relative(a.updatedAt)}];
  const visible=RACES.filter(r=>(state.filter==='all'||state.filter==='done'&&a.races[r.id]?.verified||state.filter==='pending'&&a.configuredRaces.includes(r.id)&&!a.races[r.id]?.verified)&&(!state.search||(r.name+' '+r.id+' '+r.ability).toLowerCase().includes(state.search)));
@@ -86,18 +88,110 @@ function overview(a){
  '<div class="lower-grid"><section class="panel chart-panel"><div class="panel-heading"><h3>Dòng tiền Beli</h3><span>Lịch sử đã nhận</span></div><div class="chart-number">'+fmt(a.stats.beli)+'<small>'+(diff!=null?(diff>=0?'+':'')+short(diff):'')+'</small></div>'+chart(a)+'</section><section class="panel activity-panel"><div class="panel-heading"><h3>Hoạt động gần đây</h3><button class="icon-btn" data-nav="activity" aria-label="Xem tất cả hoạt động">'+icon('activity')+'</button></div><div class="activity-list">'+events(a)+'</div></section></div>'+
  '<div class="section-head" style="margin-top:23px"><small>'+esc(a.account.username)+' · Bounty '+fmt(a.stats.bounty)+' · Honor '+fmt(a.stats.honor)+'</small><button class="btn" data-action="stats">'+icon('settings')+'Stats chi tiết</button></div>'
 }
-function fleetPanel(){
- const all=state.accounts;
- const total=all.reduce((sum,a)=>sum+progress(a).completed,0),required=all.reduce((sum,a)=>sum+progress(a).required,0);
- const money=all.reduce((sum,a)=>sum+(a.stats.beli||0),0),live=all.filter(online).length;
- const query=(state.fleetQuery||state.search).toLowerCase();
- const list=all.filter(a=>(state.fleetFilter==='all'||state.fleetFilter==='online'&&online(a)||state.fleetFilter==='complete'&&a.state==='completed')&&(!query||(a.account.username+' '+a.account.displayName+' '+(a.currentRace||'')+' '+meta(a.currentRace).name).toLowerCase().includes(query)));
- return '<section class="panel fleet"><div class="fleet-heading"><div><h2>Account fleet <span style="color:var(--soft);font-weight:400">/ '+String(all.length).padStart(2,'0')+'</span></h2></div><span class="fleet-live"><i class="dot"></i>'+live+' đang online</span></div><div class="fleet-overview">'+[['Tổng account',all.length,'account'],['Đang online',live,'đang kết nối'],['Race V3 đã xong',total,'/ '+required+' mục tiêu'],['Tổng Beli',short(money),'B$']].map(([label,value,unit])=>'<div class="fleet-metric"><small>'+label+'</small><strong>'+value+'<span>'+unit+'</span></strong></div>').join('')+'</div><div class="fleet-toolbar"><span>'+list.length+' account hiển thị</span><label class="fleet-search">'+icon('search')+'<input id="fleetSearch" aria-label="Tìm trong danh sách account" placeholder="Tìm account…" value="'+esc(state.fleetQuery)+'"></label><div class="segments">'+[['all','Tất cả'],['online','Online'],['complete','Hoàn tất']].map(([id,label])=>'<button class="segment '+(state.fleetFilter===id?'active':'')+'" data-fleet="'+id+'">'+label+'</button>').join('')+'</div></div><div class="fleet-list">'+list.map(a=>{
-  const p=progress(a),active=a.activeRace||a.currentRace;
-  const images=RACES.map(r=>{const entry=a.races[r.id]||{},done=entry.verified,doing=!done&&active===r.id;return '<span class="fleet-race '+(done?'verified':doing?'in-work':'')+'" title="'+r.name+' · '+(done?'V3 đã xác nhận':entry.level?'V'+entry.level:'Chưa có xác nhận')+'"><span class="fleet-race-art"><img src="'+ART[r.id]+'" alt="'+r.name+' '+(done?'V3 đã xác nhận':entry.level?'V'+entry.level:'chưa xác nhận')+'" width="29" height="29">'+(done?'<i class="race-tick">'+icon('check')+'</i>':'')+'</span><span class="fleet-race-label">'+r.name+(done?' V3':'')+'</span></span>'}).join('');
-  return '<button class="fleet-row '+(selected()?.account.userId===a.account.userId?'is-selected':'')+'" data-account="'+a.account.userId+'" aria-label="Xem account '+esc(a.account.username)+'"><div class="fleet-identity"><div class="avatar fleet-avatar">'+initials(a.account.username)+'<i class="dot" style="background:'+(online(a)?'var(--green)':'var(--soft)')+'"></i></div><div class="fleet-name"><strong>'+esc(a.account.username)+'</strong><small>Lv. '+fmt(a.stats.level)+' · '+(a.state==='completed'?'Hoàn tất':online(a)?esc(a.phase||'Đang chạy'):'Offline')+'</small><div class="fleet-money"><span>B$ <b>'+short(a.stats.beli)+'</b></span><span>F <b>'+short(a.stats.fragments)+'</b></span></div></div></div><div class="fleet-races">'+images+'</div><div class="fleet-route"><div class="route-number">'+p.completed+'<small> / '+p.required+'</small></div><div class="race-track"><div style="width:'+(p.required?p.completed/p.required*100:0)+'%"></div></div><small>'+(p.remaining?'Còn '+p.remaining+' race V3':p.required?'Đã hoàn tất':'Chưa chọn race')+'</small></div></button>'
- }).join('')+(!list.length?'<div class="fleet-empty">'+(all.length?'Không có account phù hợp bộ lọc.':'Chưa nhận account. Mỗi script gửi POST sẽ tự xuất hiện thành một dòng riêng.')+'</div>':'')+'</div></section>'
+function complete(a) {
+ const p=progress(a);
+ return p.required>0 && p.completed===p.required;
 }
+function deficit(a,key,target) {
+ const value=a.stats?.[key];
+ return value==null?null:Math.max(0,(a[target]||0)-value);
+}
+function groupOf(a) { return state.groups.find(g=>g.id===a.meta?.groupId); }
+function groupSummary(items) {
+ return {count:items.length,done:items.filter(complete).length,online:items.filter(online).length,
+ completed:items.reduce((n,a)=>n+progress(a).completed,0),required:items.reduce((n,a)=>n+progress(a).required,0)};
+}
+function groupRail() {
+ const definitions=[{id:'all',name:'Tất cả account',color:'#b69bff'},{id:'ungrouped',name:'Chưa chia group',color:'#7da9c8'},...state.groups];
+ return '<div class="group-rail" aria-label="Danh sách group">'+definitions.map(g=>{
+  const items=state.accounts.filter(a=>g.id==='all'||g.id==='ungrouped'&&!a.meta?.groupId||a.meta?.groupId===g.id),s=groupSummary(items);
+  const done=s.count>0&&s.done===s.count,percent=s.required?s.completed/s.required*100:0;
+  return '<button class="group-card '+(state.group===g.id?'selected':'')+'" data-group="'+g.id+'" style="--group-color:'+g.color+'" aria-pressed="'+(state.group===g.id)+'"><span class="group-card-top"><span class="group-symbol">'+icon('layers')+'</span><span class="group-state '+(done?'done':'')+'">'+(done?'DONE':!s.count?'EMPTY':'IN PROGRESS')+'</span></span><strong>'+esc(g.name)+'</strong><span class="group-count">'+s.count+' accounts <span>· '+s.online+' online</span></span><span class="group-track"><i style="width:'+percent+'%"></i></span><span class="group-foot"><b>'+s.done+' / '+s.count+' done</b><span>'+s.completed+' / '+s.required+' V3</span></span></button>';
+ }).join('')+'<button class="group-card add-group" data-action="new-group">'+icon('layers')+'<strong>Tạo group</strong><span>Sắp xếp account của bạn</span></button></div>';
+}
+function fleetAccounts() {
+ const query=(state.fleetQuery||state.search).toLowerCase().trim();
+ const items=state.accounts.filter(a=>{
+  const grouped=state.group==='all'||state.group==='ungrouped'&&!a.meta?.groupId||a.meta?.groupId===state.group;
+  const filter=state.fleetFilter==='all'||state.fleetFilter==='online'&&online(a)||state.fleetFilter==='offline'&&!online(a)||state.fleetFilter==='complete'&&complete(a)||state.fleetFilter==='pending'&&!complete(a)||state.fleetFilter==='favorite'&&a.meta?.favorite;
+  return grouped&&filter&&(!state.fleetRace||a.configuredRaces.includes(state.fleetRace))&&(!query||[a.account.username,a.account.displayName,a.currentRace,meta(a.currentRace).name,a.meta?.note,groupOf(a)?.name].join(' ').toLowerCase().includes(query));
+ });
+ return items.sort((a,b)=>{
+  if(state.sort==='name')return a.account.username.localeCompare(b.account.username);
+  if(state.sort==='progress')return (progress(b).required?progress(b).completed/progress(b).required:0)-(progress(a).required?progress(a).completed/progress(a).required:0)||b.updatedAt-a.updatedAt;
+  if(state.sort==='beli'||state.sort==='fragments')return (b.stats[state.sort]??-1)-(a.stats[state.sort]??-1);
+  return b.updatedAt-a.updatedAt;
+ });
+}
+function fleetAccountCard(a) {
+ const id=a.account.userId,p=progress(a),done=complete(a),group=groupOf(a),percent=p.required?Math.round(p.completed/p.required*100):0;
+ const selectedCard=selected()?.account.userId===id,checked=state.checked.has(id);
+ const races=RACES.map(r=>{
+  const verified=a.races[r.id]?.verified,required=a.configuredRaces.includes(r.id),active=required&&!verified&&(a.activeRace||a.currentRace)===r.id;
+  return '<button class="account-race '+(verified?'verified':active?'working':required?'required':'outside')+'" data-race="'+r.id+'" aria-label="'+r.name+': '+(verified?'V3 hoàn tất':required?'Cần nâng V3':'Ngoài config')+'" title="'+r.name+' · '+(verified?'V3 hoàn tất':active?'Đang nâng cấp':required?'Cần nâng V3':'Ngoài config')+'"><span class="account-race-art"><img src="'+ART[r.id]+'" alt="'+r.name+'" loading="lazy">'+(verified?'<i>'+icon('check')+'</i>':active?'<i class="working-dot"></i>':'')+'</span><small>'+r.name+'</small><b>'+(verified?'V3':active?'UP':required?'WAIT':'—')+'</b></button>';
+ }).join('');
+ const beliLeft=deficit(a,'beli','targetBeli'),fragLeft=deficit(a,'fragments','targetFragments');
+ return '<article data-tile="'+id+'" class="account-tile '+(selectedCard?'focused':'')+' '+(done?'account-done':'')+'" style="--tile-accent:'+(group?.color||'#b69bff')+'"><header class="account-tile-head"><label class="account-check"><input type="checkbox" data-check="'+id+'" '+(checked?'checked':'')+' aria-label="Chọn '+esc(a.account.username)+'"></label><button class="account-open" data-account="'+id+'"><span class="avatar fleet-avatar">'+initials(a.account.username)+'<i class="dot '+(online(a)?'live':'')+'"></i></span><span><strong>'+esc(a.account.username)+'</strong><small>'+esc(a.account.displayName||a.account.username)+' · Lv. '+fmt(a.stats.level)+'</small></span></button><button class="favorite '+(a.meta?.favorite?'on':'')+'" data-favorite="'+id+'" aria-pressed="'+!!a.meta?.favorite+'" aria-label="Yêu thích '+esc(a.account.username)+'">'+icon('star')+'</button><button class="tile-options" data-edit-account="'+id+'" aria-label="Sửa account '+esc(a.account.username)+'">'+icon('settings')+'</button></header><div class="account-tile-meta"><span class="group-badge" style="--group-color:'+(group?.color||'#7da9c8')+'">'+icon('layers')+esc(group?.name||'Chưa chia group')+'</span><span class="account-connection '+(online(a)?'live':'')+'">'+(online(a)?'Online':'Offline')+'</span><span class="account-job">Sea '+(a.sea||'—')+'</span></div><div class="account-route-head"><span>'+(done?'Lộ trình hoàn tất':'Race V3 progress')+'</span><strong>'+p.completed+' <small>/ '+p.required+'</small><b>'+percent+'%</b></strong></div><div class="account-route-track"><i style="width:'+percent+'%"></i></div><div class="account-race-list">'+races+'</div><div class="account-wallet"><div><span>'+icon('coin')+'Beli</span><strong>'+fmt(a.stats.beli)+'</strong><small class="'+(beliLeft>0?'need':'ready')+'">Beli left: <b>'+fmt(beliLeft)+'</b></small></div><div><span>'+icon('diamond')+'Fragments</span><strong>'+fmt(a.stats.fragments)+'</strong><small class="'+(fragLeft>0?'need':'ready')+'">Fragments left: <b>'+fmt(fragLeft)+'</b></small></div></div><footer class="account-tile-footer"><span class="tile-phase '+(done?'done':'')+'">'+icon(done?'check':online(a)?'activity':'clock')+esc(done?'Done · '+p.completed+'/'+p.required+' race V3':a.phase||(!p.required?'Chưa có config':'Đang chờ cập nhật'))+'</span><span>'+relative(a.updatedAt)+'</span></footer>'+(a.meta?.note?'<div class="account-note">'+icon('note')+esc(a.meta.note)+'</div>':'')+'</article>';
+}
+function fleetPanel() {
+ const scope=state.accounts.filter(a=>state.group==='all'||state.group==='ungrouped'&&!a.meta?.groupId||a.meta?.groupId===state.group),s=groupSummary(scope),list=fleetAccounts(),g=state.groups.find(g=>g.id===state.group);
+ const sumDef=(key,target)=>{const values=scope.map(a=>deficit(a,key,target)).filter(n=>n!=null);return values.length?values.reduce((a,b)=>a+b,0):null};
+ const metrics=[['Accounts',s.count,s.online+' online','users'],['V3 completed',s.completed,s.required+' race trong config','check'],['Beli left',short(sumDef('beli','targetBeli')),'Còn thiếu cho mục tiêu đang chạy','coin'],['Fragments left',short(sumDef('fragments','targetFragments')),'Còn thiếu cho mục tiêu đang chạy','diamond']];
+ return '<section class="fleet-v3 panel"><header class="fleet-v3-head"><div><span class="section-kicker">ACCOUNT COMMAND CENTER</span><h2>Account fleet <span>'+String(state.accounts.length).padStart(2,'0')+'</span></h2></div><div class="fleet-head-actions"><button class="btn" data-action="discord-settings">'+icon('bell')+'Discord</button><button class="btn btn-primary" data-action="new-group">'+icon('layers')+'Tạo group</button></div></header>'+groupRail()+'<div class="fleet-summary">'+metrics.map(([label,value,foot,ico])=>'<div><span>'+icon(ico)+label+'</span><strong>'+value+'</strong><small>'+foot+'</small></div>').join('')+'</div><div class="fleet-v3-toolbar"><label class="fleet-search">'+icon('search')+'<input id="fleetSearch" aria-label="Tìm trong danh sách account" placeholder="Tìm tên, ghi chú, group…" value="'+esc(state.fleetQuery)+'"></label><select id="fleetSort" aria-label="Sắp xếp account">'+[['updated','Cập nhật gần nhất'],['progress','Tiến độ V3'],['name','Tên account'],['beli','Beli nhiều nhất'],['fragments','Fragments nhiều nhất']].map(([id,label])=>'<option value="'+id+'" '+(state.sort===id?'selected':'')+'>'+label+'</option>').join('')+'</select><select id="fleetRace" aria-label="Lọc race trong config"><option value="">Mọi race</option>'+RACES.map(r=>'<option value="'+r.id+'" '+(state.fleetRace===r.id?'selected':'')+'>'+r.name+'</option>').join('')+'</select></div><div class="fleet-status-filters">'+[['all','Tất cả',scope.length],['pending','Chưa done',scope.filter(a=>!complete(a)).length],['complete','Done',s.done],['online','Online',s.online],['offline','Offline',scope.length-s.online],['favorite','Yêu thích',scope.filter(a=>a.meta?.favorite).length]].map(([id,label,n])=>'<button class="'+(state.fleetFilter===id?'active':'')+'" data-fleet="'+id+'">'+label+'<span>'+n+'</span></button>').join('')+'</div><div class="fleet-selection-bar"><label><input id="checkVisible" type="checkbox" '+(list.length&&list.every(a=>state.checked.has(a.account.userId))?'checked':'')+' aria-label="Chọn tất cả account đang hiển thị">'+list.length+' account</label><span>'+state.checked.size+' đã chọn</span>'+(state.checked.size?'<button class="btn small" data-action="move-accounts">'+icon('layers')+'Chuyển group</button><button class="text-button" data-action="clear-selection">Bỏ chọn</button>':'')+'<div class="fleet-group-actions">'+(g?'<button class="text-button" data-edit-group="'+g.id+'">Sửa group</button>':'')+'<button class="text-button" data-action="refresh-fleet">'+icon('refresh')+'Đồng bộ</button></div></div><div class="fleet-list account-tiles">'+list.map(fleetAccountCard).join('')+(!list.length?'<div class="fleet-empty">'+icon('users')+'<h3>'+(state.accounts.length?'Không có account phù hợp':'Workspace đang trống')+'</h3><p>'+(state.accounts.length?'Đổi bộ lọc hoặc tìm kiếm để xem account.':'Kết nối Lua bằng token POST để nhận account đầu tiên.')+'</p><button class="btn" data-action="'+(state.accounts.length?'reset-filters':'setup')+'">'+(state.accounts.length?'Xóa bộ lọc':'Kết nối Lua')+'</button></div>':'')+'</div><div class="fleet-caption"><span>'+s.done+' done · '+(s.count-s.done)+' chưa done</span><span>Left = mục tiêu hiện tại − số dư · Không bao gồm chi phí quest chưa bắt đầu</span></div></section>';
+}
+function groupModal(id) {
+ const g=state.groups.find(g=>g.id===id);
+ modal(g?'Chỉnh sửa group':'Tạo group','<form id="groupForm"><div class="form-field"><label for="groupName">Tên group</label><input id="groupName" maxlength="40" required value="'+esc(g?.name||'')+'" placeholder="Ví dụ: Team 7 V3"></div><div class="form-field"><label for="groupColor">Màu group</label><input id="groupColor" type="color" value="'+(g?.color||'#b69bff')+'"></div><p class="form-error" id="groupError" role="alert"></p><div class="form-actions">'+(g?'<button class="btn danger" type="button" data-delete-group="'+g.id+'">Xóa group</button>':'')+'<button class="btn btn-primary" type="submit">'+(g?'Lưu thay đổi':'Tạo group')+'</button></div></form>');
+ $('#groupForm').addEventListener('submit',async e=>{
+  e.preventDefault();const button=e.submitter;button.disabled=true;
+  try{await mutateWorkspace({action:'save',id:g?.id||null,name:$('#groupName').value,color:$('#groupColor').value});closeModal();toast(g?'Đã cập nhật group':'Đã tạo group')}
+  catch(error){if($('#groupError'))$('#groupError').textContent=error.message}finally{button.disabled=false}
+ });
+}
+function assignModal(ids=[...state.checked]) {
+ if(!ids.length)return toast('Chọn ít nhất một account.');
+ modal('Chuyển '+ids.length+' account','<form id="assignForm"><div class="form-field"><label for="assignGroup">Group đích</label><select id="assignGroup"><option value="">Chưa chia group</option>'+state.groups.map(g=>'<option value="'+g.id+'">'+esc(g.name)+'</option>').join('')+'</select></div><p class="form-error" id="assignError" role="alert"></p><div class="form-actions"><button class="btn btn-primary" type="submit">Chuyển group</button></div></form>');
+ $('#assignForm').addEventListener('submit',async e=>{e.preventDefault();e.submitter.disabled=true;try{await mutateWorkspace({action:'assign',userIds:ids,groupId:$('#assignGroup').value||null});state.checked.clear();closeModal();render();toast('Đã chuyển group')}catch(error){if($('#assignError'))$('#assignError').textContent=error.message}finally{e.submitter.disabled=false}});
+}
+function accountEditModal(id) {
+ const a=state.accounts.find(a=>a.account.userId===id);if(!a)return;
+ modal(a.account.username,'<form id="accountEditForm"><div class="form-field"><label for="accountNote">Ghi chú</label><textarea id="accountNote" maxlength="300" rows="3" placeholder="Ghi chú cho account…">'+esc(a.meta?.note||'')+'</textarea></div><label class="check-label"><input id="accountFavorite" type="checkbox" '+(a.meta?.favorite?'checked':'')+'>Yêu thích</label><p class="form-error" id="accountMetaError" role="alert"></p><div class="form-actions"><button class="btn" type="button" data-move-one="'+id+'">Chuyển group</button><button class="btn btn-primary" type="submit">Lưu account</button></div></form>');
+ $('#accountEditForm').addEventListener('submit',async e=>{e.preventDefault();e.submitter.disabled=true;try{await mutateWorkspace({action:'edit',userId:id,note:$('#accountNote').value,favorite:$('#accountFavorite').checked});closeModal();toast('Đã lưu account')}catch(error){if($('#accountMetaError'))$('#accountMetaError').textContent=error.message}finally{e.submitter.disabled=false}});
+}
+async function mutateWorkspace(body) {
+ const epoch=authEpoch;
+ await api('/api/groups',{method:'POST',body:JSON.stringify(body)});
+ if(epoch!==authEpoch)return;
+ state.mutationVersion++;await poll(true);
+}
+function discordModal() {
+ const rows=state.notifications.slice(0,12).map(n=>{const a=state.accounts.find(a=>a.account.userId===n.userId);return '<div class="delivery-row"><img src="'+ART[n.race]+'" alt="'+meta(n.race).name+'"><div><strong>'+esc(a?.account.username||'Account')+'</strong><small>'+meta(n.race).name+' V3</small></div><span class="status-pill '+(n.status==='sent'?'green':'')+'">'+(n.status==='sent'?'Đã gửi':'Chờ gửi lại')+'</span></div>'}).join('');
+ modal('Thông báo Discord','<div class="discord-status"><span class="status-pill '+(state.webhookConfigured?'green':'gray')+'">'+(state.webhookConfigured?'API đã kết nối':'Server chưa cấu hình')+'</span><p>Gửi thông báo khi Lua xác nhận race V3 mới. Tên account được che ở giữa; mọi ping đều bị chặn.</p></div><label class="notification-toggle"><span>Thông báo cho workspace này</span><input id="discordEnabled" type="checkbox" role="switch" '+(state.webhookEnabled?'checked':'')+'></label><p class="help">Endpoint: <strong>/api/webhook</strong> · Dùng token POST của bạn.</p><div class="delivery-history">'+(rows||'<p class="help">Chưa có thông báo V3. Cập nhật Lua và bật Web.NotifyV3 để nhận kết quả.</p>')+'</div><p class="form-error" id="discordError" role="alert"></p><div class="form-actions"><button class="btn btn-primary" id="saveDiscord">Lưu thông báo</button></div>');
+ $('#saveDiscord').addEventListener('click',async e=>{e.target.disabled=true;try{await mutateWorkspace({action:'notifications',enabled:$('#discordEnabled').checked});closeModal();toast('Đã lưu thông báo')}catch(error){if($('#discordError'))$('#discordError').textContent=error.message}finally{e.target.disabled=false}});
+}
+document.addEventListener('click',async e=>{
+ const group=e.target.closest('[data-group]');if(group){state.group=group.dataset.group;state.checked.clear();return render()}
+ const editGroup=e.target.closest('[data-edit-group]');if(editGroup)return groupModal(editGroup.dataset.editGroup);
+ const editAccount=e.target.closest('[data-edit-account]');if(editAccount)return accountEditModal(Number(editAccount.dataset.editAccount));
+ const move=e.target.closest('[data-move-one]');if(move)return assignModal([Number(move.dataset.moveOne)]);
+ const favorite=e.target.closest('[data-favorite]');if(favorite){const a=state.accounts.find(a=>a.account.userId===Number(favorite.dataset.favorite));favorite.disabled=true;try{await mutateWorkspace({action:'edit',userId:a.account.userId,note:a.meta?.note||'',favorite:!a.meta?.favorite})}catch(error){toast(error.message)}finally{favorite.disabled=false}return}
+ const remove=e.target.closest('[data-delete-group]');if(remove){const id=remove.dataset.deleteGroup;return modal('Xóa group?','<p>Các account trong group sẽ về “Chưa chia group”. Tiến độ và ghi chú vẫn được giữ.</p><div class="form-actions"><button class="btn" data-edit-group="'+id+'">Quay lại</button><button class="btn danger" data-confirm-delete-group="'+id+'">Xóa group</button></div>')}
+ const confirm=e.target.closest('[data-confirm-delete-group]');if(confirm){confirm.disabled=true;try{await mutateWorkspace({action:'delete',id:confirm.dataset.confirmDeleteGroup});state.group='all';closeModal();render();toast('Đã xóa group')}catch(error){toast(error.message)}finally{confirm.disabled=false}return}
+ const action=e.target.closest('[data-action]')?.dataset.action;
+ if(action==='new-group')groupModal();
+ if(action==='move-accounts')assignModal();
+ if(action==='discord-settings')discordModal();
+ if(action==='clear-selection'){state.checked.clear();render()}
+ if(action==='refresh-fleet'){await poll(true);toast(state.error||'Đã đồng bộ')}
+ if(action==='reset-filters'){state.group='all';state.fleetFilter='all';state.fleetQuery='';state.search='';state.fleetRace='';render()}
+});
+document.addEventListener('change',e=>{
+ if(e.target.matches('[data-check]')){const id=Number(e.target.dataset.check);e.target.checked?state.checked.add(id):state.checked.delete(id);render()}
+ if(e.target.id==='checkVisible'){fleetAccounts().forEach(a=>e.target.checked?state.checked.add(a.account.userId):state.checked.delete(a.account.userId));render()}
+ if(e.target.id==='fleetSort'){state.sort=e.target.value;render()}
+ if(e.target.id==='fleetRace'){state.fleetRace=e.target.value;render()}
+});
+
 function accountsPage(){return pageIntro('Tài khoản','Danh sách nhiều account, stats và toàn bộ race V3 trong cùng một khung.')+fleetPanel()}
 function racesPage(a){
  return pageIntro('Race V3','Thư viện race và kỹ năng V3 của Blox Fruits.')+
@@ -107,7 +201,7 @@ function activityPage(a){
  return pageIntro('Hoạt động','Các thay đổi phase, race và xác nhận V3 từ dữ liệu đã nhận.')+
  '<section class="panel activity-page"><div class="panel-heading"><h3>'+esc(a.account.username)+'</h3><button class="btn" data-action="pause">'+icon(state.paused?'play':'pause')+(state.paused?'Tiếp tục đồng bộ':'Tạm dừng đồng bộ')+'</button></div><div class="activity-list">'+events(a,30)+'</div></section>'
 }
-function footer(){return '<footer class="footer"><span><i class="dot" style="background:'+(state.error?'var(--red)':state.demo?'var(--muted)':'var(--green)')+'"></i><span id="syncLabel">'+(state.error?esc(state.error):state.demo?'Dữ liệu minh họa · Không phải account thật':state.paused?'Đang tạm dừng đồng bộ':'Đồng bộ '+relative(state.lastSync))+'</span></span><span class="footer-version">VAPE HUB · PRIVATE WORKSPACE v2.0</span></footer>'}
+function footer(){return '<footer class="footer"><span><i class="dot" style="background:'+(state.error?'var(--red)':state.demo?'var(--muted)':'var(--green)')+'"></i><span id="syncLabel">'+(state.error?esc(state.error):state.demo?'Dữ liệu minh họa · Không phải account thật':state.paused?'Đang tạm dừng đồng bộ':'Đồng bộ '+relative(state.lastSync))+'</span></span><span class="footer-version">VAPE HUB · PRIVATE WORKSPACE v3.0</span></footer>'}
 function render(){
  const focused=document.activeElement, focusId=focused?.id, cursor=focused?.selectionStart;
  const listScroll=$('.fleet-list')?.scrollTop||0;
@@ -146,12 +240,12 @@ function statsModal(){
  modal('Account stats','<div class="detail-list">'+cells.map(([name,value])=>'<div class="detail-cell"><small>'+esc(name)+'</small><strong>'+esc(value)+'</strong></div>').join('')+'</div><div class="health-bars">'+[['Health',a.stats.health,a.stats.maxHealth],['Energy',a.stats.energy,a.stats.maxEnergy]].map(([name,v,m])=>'<div><p>'+name+' <span>'+fmt(v)+' / '+fmt(m)+'</span></p><div class="bar"><div style="width:'+(m?Math.max(0,Math.min(100,v/m*100)):0)+'%"></div></div></div>').join('')+'</div><p class="help">Job ID: '+esc(a.jobId||'—')+'</p>')
 }
 async function fetchAccounts(){const data=await api('/api/accounts');if(!Array.isArray(data.accounts))throw Error('Phản hồi API không đúng định dạng.');return data}
-async function poll(){
- if(!signedUser||state.paused||poll.busy)return;
- const epoch=authEpoch;poll.busy=true;
- try{const data=await fetchAccounts();if(epoch!==authEpoch)return;state.accounts=data.accounts;state.error=null;state.lastSync=Date.now();if(!state.accounts.some(a=>a.account.userId===state.selected))state.selected=state.accounts[0]?.account.userId;render()}
- catch(error){if(epoch!==authEpoch)return;if(error.status===401){leaveWorkspace('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');return}state.error=error.message;render()}
- finally{if(epoch===authEpoch)poll.busy=false}
+async function poll(force=false){
+ if(!signedUser||state.paused&&!force||poll.busy&&!force)return;
+ const epoch=authEpoch,version=state.mutationVersion,requestId=(poll.requestId||0)+1;poll.requestId=requestId;poll.busy=true;
+ try{const data=await fetchAccounts();if(epoch!==authEpoch||version!==state.mutationVersion||requestId!==poll.requestId)return;state.accounts=data.accounts;state.groups=data.groups||[];state.notifications=data.notifications||[];state.webhookEnabled=data.webhookEnabled!==false;state.webhookConfigured=data.webhookConfigured===true;state.checked=new Set([...state.checked].filter(id=>state.accounts.some(a=>a.account.userId===id)));state.error=null;state.lastSync=Date.now();if(!state.accounts.some(a=>a.account.userId===state.selected))state.selected=state.accounts[0]?.account.userId;render()}
+ catch(error){if(epoch!==authEpoch||requestId!==poll.requestId)return;if(error.status===401){leaveWorkspace('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');return}state.error=error.message;render()}
+ finally{if(epoch===authEpoch&&requestId===poll.requestId)poll.busy=false}
 }
 function exportData(){
  const blob=new Blob([JSON.stringify({source:state.demo?'demo':'live',exportedAt:new Date().toISOString(),accounts:state.accounts},null,2)],{type:'application/json'});
@@ -161,7 +255,7 @@ function navigate(view){state.view=view;state.search='';$('#search').value='';$(
 document.addEventListener('click',async e=>{
  const nav=e.target.closest('[data-nav]');if(nav)return navigate(nav.dataset.nav);
  const account=e.target.closest('[data-account]');if(account){state.selected=Number(account.dataset.account);return navigate('overview')}
- const race=e.target.closest('[data-race]');if(race)return raceModal(race.dataset.race);
+ const race=e.target.closest('[data-race]');if(race){const tile=race.closest('[data-tile]');if(tile)state.selected=Number(tile.dataset.tile);return raceModal(race.dataset.race)}
  const fleet=e.target.closest('[data-fleet]');if(fleet){state.fleetFilter=fleet.dataset.fleet;return render()}
  const filter=e.target.closest('[data-filter]');if(filter){state.filter=filter.dataset.filter;return render()}
  const target=e.target.closest('[data-action]');if(!target)return;
@@ -184,9 +278,9 @@ $('#search').addEventListener('input',e=>{state.search=e.target.value.toLowerCas
 document.addEventListener('input',e=>{if(e.target.id==='fleetSearch'){const cursor=e.target.selectionStart;state.fleetQuery=e.target.value;render();const input=$('#fleetSearch');input.focus();input.setSelectionRange(cursor,cursor)}});
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'){closeModal();$('#notificationRoot').innerHTML='';$('#sidebar').classList.remove('open');$('#scrim').classList.remove('show')}
- if(e.key==='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){e.preventDefault();$('#search').focus()}
+ if(e.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){e.preventDefault();$('#search').focus()}
  if(e.key==='Tab'&&$('#modalRoot').hasChildNodes()){
-  const focusable=[...$('#modalRoot').querySelectorAll('button,input,a,select')].filter(x=>!x.disabled);
+  const focusable=[...$('#modalRoot').querySelectorAll('button,input,a,select,textarea')].filter(x=>!x.disabled);
   if(!focusable.length)return;
   const first=focusable[0],last=focusable.at(-1);
   if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}
@@ -227,11 +321,11 @@ async function submitAuth(event){
 }
 async function enterWorkspace(user){
  if(!user?.id)throw Error('Không nhận được tài khoản đăng nhập.');
- signedUser=user;freshToken=null;authEpoch++;poll.busy=false;state.accounts=[];state.selected=null;state.error=null;state.paused=false;state.view='overview';state.fleetQuery='';state.search='';
+ signedUser=user;freshToken=null;authEpoch++;poll.busy=false;state.accounts=[];state.selected=null;state.error=null;state.paused=false;state.view='accounts';state.groups=[];state.group='all';state.checked.clear();state.notifications=[];state.fleetRace='';state.sort='updated';state.fleetFilter='all';state.fleetQuery='';state.search='';
  $('#authRoot').hidden=true;$('#authRoot').innerHTML='';$('.app').hidden=false;render();await poll();
 }
 function leaveWorkspace(message=''){
- authEpoch++;signedUser=null;freshToken=null;tokenBusy=false;state.accounts=[];state.selected=null;state.error=null;poll.busy=false;closeModal();$('#notificationRoot').innerHTML='';$('#main').innerHTML='';authScreen('login',message);
+ authEpoch++;signedUser=null;state.groups=[];state.group='all';state.checked.clear();state.notifications=[];state.fleetRace='';state.sort='updated';freshToken=null;tokenBusy=false;state.accounts=[];state.selected=null;state.error=null;poll.busy=false;closeModal();$('#notificationRoot').innerHTML='';$('#main').innerHTML='';authScreen('login',message);
 }
 async function logout(){
  leaveWorkspace();
@@ -241,7 +335,7 @@ function userModal(){
  if(!signedUser)return authScreen();
  modal('Workspace của bạn','<div class="workspace-profile"><div class="avatar">'+initials(signedUser.email)+'</div><div><strong>'+esc(signedUser.email)+'</strong></div></div><div class="form-actions"><button class="btn" data-action="setup">Quản lý token POST</button><button class="btn btn-primary" data-auth-action="logout">Đăng xuất</button></div>');
 }
-function tokenSnippet(token){return 'getgenv().Kurinian = getgenv().Kurinian or {}\ngetgenv().Kurinian.Web = {\n    Enabled = true,\n    Url = "'+location.origin+'",\n    Key = "'+token+'",\n    Interval = 10\n}'}
+function tokenSnippet(token){return 'getgenv().Kurinian = getgenv().Kurinian or {}\ngetgenv().Kurinian.Web = {\n    Enabled = true,\n    Url = "'+location.origin+'",\n    Key = "'+token+'",\n    Interval = 10,\n    NotifyV3 = true\n}'}
 async function tokenModal(){
  if(!signedUser)return authScreen();const epoch=authEpoch;
  modal('Token POST của bạn','<p>Đang đọc cấu hình token…</p>');

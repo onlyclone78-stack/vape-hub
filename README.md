@@ -9,3 +9,6 @@ Source đã đặt project URL/publishable key được cung cấp. Token POST r
 Không lưu session trong localStorage. Token database lưu hash; cookie session Production có HttpOnly/Secure/SameSite. Mọi bảng đọc theo RLS của người đăng nhập. Không có cam kết an toàn tuyệt đối hoặc kiểm toán độc lập.
 
 Tests: `python3 -m unittest discover -s tests -v`. SQL isolation tests: `npm install --no-save @electric-sql/pglite` rồi `node tests/database.test.mjs`.
+
+
+V3 bổ sung group lưu database, chuyển hàng loạt, ghi chú/yêu thích, lọc và sắp xếp account, tiến độ race đã xác nhận, Beli/Fragments left, cùng relay Discord bảo vệ bằng token. Đọc phần V3 trong [DEPLOY.md](DEPLOY.md) để chạy migration và đặt secret webhook.

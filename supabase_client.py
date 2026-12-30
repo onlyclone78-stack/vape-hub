@@ -4,6 +4,8 @@ import json
 import os
 import secrets
 import time
+import re
+import uuid
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
@@ -59,6 +61,8 @@ class Supabase:
                 raise ApiError(409, 'Workspace đạt giới hạn 200 account Roblox.') from None
             if 'INVALID_SNAPSHOT' in code:
                 raise ApiError(400, 'Dữ liệu account không hợp lệ.') from None
+            for name,message in {'GROUP_DUPLICATE':'Tên group đã tồn tại.','GROUP_LIMIT':'Tối đa 50 group.','GROUP_NOT_FOUND':'Không tìm thấy group.','ACCOUNT_NOT_FOUND':'Không tìm thấy account trong workspace.','INVALID_GROUP':'Tên hoặc màu group không hợp lệ.','INVALID_ACCOUNTS':'Danh sách account không hợp lệ.','INVALID_ACCOUNT_META':'Ghi chú không hợp lệ.','UNVERIFIED_RACE':'Race chưa được xác nhận V3 trong lộ trình.','INVALID_EVENT':'Event V3 không hợp lệ.'}.items():
+                if name in code:raise ApiError(409 if name=='GROUP_DUPLICATE' else 400,message) from None
             if error.code in (401, 403) or 'AUTH_REQUIRED' in code:
                 raise ApiError(401, 'Phiên đăng nhập không hợp lệ.') from None
             if path.startswith('/auth/'):
@@ -100,7 +104,55 @@ class Supabase:
                 break
             offset += len(rows)
         accounts.sort(key=lambda a:a['updatedAt'], reverse=True)
-        return {'accounts':accounts, 'serverTime':now}
+        workspace=self.workspace(jwt)
+        metadata={item['userId']:item for item in workspace.pop('metadata',[])}
+        for item in accounts:
+            item['meta']=metadata.get(item['account']['userId'],{'groupId':None,'favorite':False,'note':''})
+        return {'accounts':accounts, 'serverTime':now, **workspace}
+
+    def workspace(self,jwt):
+        result=self.request('/rest/v1/rpc/vape_workspace',{},jwt=jwt)
+        result['webhookConfigured']=bool(os.environ.get('DISCORD_WEBHOOK_URL','').strip())
+        return result
+
+    def edit_workspace(self,jwt,data):
+        action=data.get('action')
+        def identifier(value,nullable=False):
+            if nullable and value is None:return None
+            try:return str(uuid.UUID(str(value)))
+            except (ValueError,TypeError,AttributeError):raise ApiError(400,'Group ID không hợp lệ.') from None
+        def account_id(value):
+            if isinstance(value,bool) or not isinstance(value,int) or not 0<value<=10**13:raise ApiError(400,'Account ID không hợp lệ.')
+            return value
+        if action=='save':
+            name,color=data.get('name'),data.get('color')
+            if not isinstance(name,str) or not 1<=len(name.strip())<=40 or not isinstance(color,str) or not re.fullmatch(r'#[0-9a-fA-F]{6}',color):raise ApiError(400,'Tên hoặc màu group không hợp lệ.')
+            self.request('/rest/v1/rpc/vape_group_save',{'p_id':identifier(data.get('id'),True),'p_name':name.strip(),'p_color':color},jwt=jwt)
+        elif action=='delete':
+            self.request('/rest/v1/rpc/vape_group_delete',{'p_id':identifier(data.get('id'))},jwt=jwt)
+        elif action=='assign':
+            ids=data.get('userIds')
+            if not isinstance(ids,list) or not 1<=len(ids)<=200:raise ApiError(400,'Chọn từ 1 đến 200 account.')
+            self.request('/rest/v1/rpc/vape_accounts_assign',{'p_ids':list(dict.fromkeys(account_id(value) for value in ids)),'p_group_id':identifier(data.get('groupId'),True)},jwt=jwt)
+        elif action=='edit':
+            note,favorite=data.get('note'),data.get('favorite')
+            if not isinstance(note,str) or len(note)>300 or not isinstance(favorite,bool):raise ApiError(400,'Ghi chú không hợp lệ.')
+            self.request('/rest/v1/rpc/vape_account_edit',{'p_id':account_id(data.get('userId')),'p_note':note,'p_favorite':favorite},jwt=jwt)
+        elif action=='notifications':
+            if not isinstance(data.get('enabled'),bool):raise ApiError(400,'Cấu hình thông báo không hợp lệ.')
+            self.request('/rest/v1/rpc/vape_notifications_set',{'p_enabled':data['enabled']},jwt=jwt)
+        else:raise ApiError(400,'Action không hợp lệ.')
+        return {'ok':True}
+
+    def token_hash(self,token):
+        if not isinstance(token,str) or not token.startswith('vh_') or not 40<=len(token)<=80:raise ApiError(401,'Token POST không hợp lệ.')
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    def webhook_claim(self,token,account_id,name,lease):
+        return self.request('/rest/v1/rpc/vape_webhook_claim',{'p_hash':self.token_hash(token),'p_id':account_id,'p_race':name,'p_lease':lease})
+
+    def webhook_finish(self,token,account_id,name,lease,sent,retry):
+        return self.request('/rest/v1/rpc/vape_webhook_finish',{'p_hash':self.token_hash(token),'p_id':account_id,'p_race':name,'p_lease':lease,'p_sent':sent,'p_retry':retry})
 
     def token_status(self, jwt):
         return self.request('/rest/v1/rpc/vape_token_status', {}, jwt=jwt)
