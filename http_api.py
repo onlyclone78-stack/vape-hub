@@ -161,8 +161,10 @@ class ApiHandler(BaseHTTPRequestHandler):
                 return self.reply(200,{'ok':True})
             raise ApiError(400,'Action không hợp lệ.')
         if self.endpoint=='accounts':
-            if method!='GET':raise ApiError(405,'Dùng GET cho accounts.')
+            if method not in ('GET','POST'):raise ApiError(405,'Dùng GET hoặc POST cho accounts.')
+            if method=='POST':self.csrf()
             access,_=self.identity(client)
+            if method=='POST':return self.reply(200,client.account_visibility(access,self.body()))
             return self.reply(200,client.accounts(access))
         if self.endpoint=='groups':
             if method not in ('GET','POST'):raise ApiError(405,'Method không hỗ trợ.')

@@ -76,6 +76,22 @@ def normalize(payload):
         sea = None
     flowers = payload.get("flowers", {})
     flowers = {str(index): flowers.get(str(index)) is True for index in (1, 2, 3)} if isinstance(flowers, dict) else {}
+    runtime = payload.get('runtime', {})
+    if not isinstance(runtime,dict):raise ValueError('Invalid runtime')
+    for section in ('cyborg','ghoul','hop','webhook'):
+        if runtime.get(section) is not None and not isinstance(runtime.get(section),dict):raise ValueError('Invalid runtime section')
+    runtime = {
+        'version':text(runtime.get('version'),20),
+        'heartbeatSeconds':number(runtime.get('heartbeatSeconds'),120),
+        'cyborg':{k:text((runtime.get('cyborg') or {}).get(k),80) for k in ('state','reply')},
+        'ghoul':{k:text((runtime.get('ghoul') or {}).get(k),80) for k in ('stage','target')},
+        'hop':{k:text((runtime.get('hop') or {}).get(k),80) for k in ('kind','state')},
+        'webhook':{k:text((runtime.get('webhook') or {}).get(k),240) for k in ('status','race','error')},
+    }
+    for section,keys in {'cyborg':('chests',),'ghoul':('health','ectoplasm','attempts'),'hop':('httpStatus','attempts','age','players'),'webhook':('httpStatus','pending')}.items():
+        raw=payload.get('runtime',{}).get(section) or {}
+        if not isinstance(raw,dict):raise ValueError('Invalid runtime section')
+        runtime[section].update({k:number(raw.get(k)) for k in keys})
     completed = sum(normalized_races[name]["verified"] for name in configured)
     acquired = payload.get('acquiredRaces', {})
     if not isinstance(acquired, dict):
@@ -91,6 +107,7 @@ def normalize(payload):
         "configuredRaces": configured, "races": normalized_races,
         "acquiredRaces": acquired,
         "control": control,
+        "runtime": runtime,
         "progress": {"completed": completed, "required": len(configured), "remaining": len(configured) - completed, "allVerified": sum(entry["verified"] for entry in normalized_races.values())},
         "stats": stats, "currentRace": current_race, "activeRace": locked_race,
         "state": "stopped" if stage == "stopped" else "completed" if configured and completed == len(configured) else stage if stage != "completed" else "running",

@@ -108,7 +108,21 @@ class Supabase:
         metadata={item['userId']:item for item in workspace.pop('metadata',[])}
         for item in accounts:
             item['meta']=metadata.get(item['account']['userId'],{'groupId':None,'favorite':False,'note':''})
-        return {'accounts':accounts, 'serverTime':now, **workspace}
+        archive_ready=True
+        try:
+            archived=self.request('/rest/v1/rpc/vape_archive_list',{},jwt=jwt).get('accounts',[])
+        except ApiError as error:
+            if error.status!=503:raise
+            archive_ready=False;archived=[]
+        hidden={row['userId']:row.get('archivedAt') for row in archived}
+        archived_accounts=[{'userId':a['account']['userId'],'username':a['account']['username'],'archivedAt':hidden[a['account']['userId']]} for a in accounts if a['account']['userId'] in hidden]
+        return {'accounts':[a for a in accounts if a['account']['userId'] not in hidden], 'archivedAccounts':archived_accounts,'archiveReady':archive_ready,'serverTime':now, **workspace}
+
+    def account_visibility(self,jwt,data):
+        ids,hidden=data.get('userIds'),data.get('hidden')
+        if set(data)-{'userIds','hidden'} or not isinstance(ids,list) or not 1<=len(ids)<=200 or any(isinstance(i,bool) or not isinstance(i,int) or not 0<i<=10**13 for i in ids) or not isinstance(hidden,bool):raise ApiError(400,'Danh sách account hoặc trạng thái xóa không hợp lệ.')
+        result=self.request('/rest/v1/rpc/vape_account_visibility',{'p_ids':list(dict.fromkeys(ids)),'p_hidden':hidden},jwt=jwt)
+        return {'ok':True,'updated':result}
 
     def workspace(self,jwt):
         result=self.request('/rest/v1/rpc/vape_workspace',{},jwt=jwt)
