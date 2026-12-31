@@ -31,5 +31,5 @@ class AccountStatusTests(unittest.TestCase):
         self.assertNotIn('secret',result['runtime']['webhook'])
         self.assertNotIn('extra',result['runtime'])
         self.assertFalse(result['races']['Cyborg']['verified'])
-        for runtime in ([],{'ghoul':[]},{'hop':{'age':float('nan')}},{'webhook':{'pending':-1}}):
+        for runtime in ([1],{'ghoul':[1]},{'hop':{'age':float('nan')}},{'webhook':{'pending':-1}}):
             with self.assertRaises(ValueError):normalize({**base,'runtime':runtime})

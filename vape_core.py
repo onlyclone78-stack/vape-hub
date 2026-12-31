@@ -77,9 +77,13 @@ def normalize(payload):
     flowers = payload.get("flowers", {})
     flowers = {str(index): flowers.get(str(index)) is True for index in (1, 2, 3)} if isinstance(flowers, dict) else {}
     runtime = payload.get('runtime', {})
+    if isinstance(runtime,list) and not runtime:runtime={}
     if not isinstance(runtime,dict):raise ValueError('Invalid runtime')
+    runtime=dict(runtime)
     for section in ('cyborg','ghoul','hop','webhook'):
-        if runtime.get(section) is not None and not isinstance(runtime.get(section),dict):raise ValueError('Invalid runtime section')
+        if isinstance(runtime.get(section),list) and not runtime[section]:runtime[section]={}
+        if runtime.get(section) is not None and not isinstance(runtime.get(section),dict):raise ValueError('Invalid runtime section: '+section)
+    raw_runtime=runtime
     runtime = {
         'version':text(runtime.get('version'),20),
         'heartbeatSeconds':number(runtime.get('heartbeatSeconds'),120),
@@ -89,7 +93,7 @@ def normalize(payload):
         'webhook':{k:text((runtime.get('webhook') or {}).get(k),240) for k in ('status','race','error')},
     }
     for section,keys in {'cyborg':('chests',),'ghoul':('health','ectoplasm','attempts'),'hop':('httpStatus','attempts','age','players'),'webhook':('httpStatus','pending')}.items():
-        raw=payload.get('runtime',{}).get(section) or {}
+        raw=raw_runtime.get(section) or {}
         if not isinstance(raw,dict):raise ValueError('Invalid runtime section')
         runtime[section].update({k:number(raw.get(k)) for k in keys})
     completed = sum(normalized_races[name]["verified"] for name in configured)

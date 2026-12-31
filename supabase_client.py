@@ -74,7 +74,17 @@ class Supabase:
                 message = next((message for text, message in known.items() if text in code), 'Không thể xử lý yêu cầu đăng nhập. Kiểm tra cấu hình email và thử lại.')
                 raise ApiError(400, message) from None
             if error.code == 404:
-                raise ApiError(503, 'Chưa có schema V2. Chạy toàn bộ database/schema.sql.') from None
+                function_name=path.split('?',1)[0].rsplit('/',1)[-1]
+                missing={
+                    'vape_config_list':'Web Control chưa sẵn sàng: cần migration 005_remote_kaitun.sql.',
+                    'vape_config_save':'Web Control chưa sẵn sàng: cần migration 005_remote_kaitun.sql.',
+                    'vape_archive_list':'Xóa và khôi phục account cần migration 006_account_archive.sql.',
+                    'vape_account_visibility':'Xóa và khôi phục account cần migration 006_account_archive.sql.',
+                    'vape_acquisition_claim':'Webhook lấy race cần migration 004_race_acquisitions.sql.',
+                    'vape_acquisition_finish':'Webhook lấy race cần migration 004_race_acquisitions.sql.',
+                }
+                message=missing.get(function_name,'Database chưa đủ bảng hoặc hàm cần thiết. Kiểm tra schema và migration tương ứng.')
+                raise ApiError(503,message) from None
             raise ApiError(503, 'Database chưa sẵn sàng. Kiểm tra schema V2 và Data API.') from None
         except (URLError, TimeoutError, OSError, ValueError):
             raise ApiError(503, 'Không kết nối được Supabase. Vui lòng thử lại.') from None

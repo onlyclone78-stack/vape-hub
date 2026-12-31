@@ -105,7 +105,11 @@ class ApiHandler(BaseHTTPRequestHandler):
             if not auth.startswith('Bearer '):raise ApiError(401,'Thiếu token POST riêng của người dùng.')
             data=self.body(65536)
             try:result=client.ingest(auth[7:],data)
-            except (ValueError,TypeError,OverflowError):raise ApiError(400,'Snapshot không hợp lệ.') from None
+            except ValueError as error:
+                allowed={'Invalid runtime','Invalid numeric stat','Invalid stats','Invalid race entry','Invalid race level','Invalid control acknowledgment','Invalid config revision','Invalid acquiredRaces','configuredRaces must be an array','Missing sequence','Missing runId','Invalid runtime section: cyborg','Invalid runtime section: ghoul','Invalid runtime section: hop','Invalid runtime section: webhook'}
+                detail=str(error) if str(error) in allowed else 'Kiểm tra định dạng dữ liệu account'
+                raise ApiError(400,'Snapshot không hợp lệ: '+detail+'.') from None
+            except (TypeError,OverflowError):raise ApiError(400,'Snapshot không hợp lệ.') from None
             return self.reply(200,result)
         if self.endpoint=='webhook':
             if method!='POST':raise ApiError(405,'Dùng POST cho webhook.')
