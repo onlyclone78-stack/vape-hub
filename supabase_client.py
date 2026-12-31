@@ -154,6 +154,12 @@ class Supabase:
     def webhook_finish(self,token,account_id,name,lease,sent,retry):
         return self.request('/rest/v1/rpc/vape_webhook_finish',{'p_hash':self.token_hash(token),'p_id':account_id,'p_race':name,'p_lease':lease,'p_sent':sent,'p_retry':retry})
 
+    def acquisition_claim(self,token,account_id,name,lease):
+        return self.request('/rest/v1/rpc/vape_acquisition_claim',{'p_hash':self.token_hash(token),'p_id':account_id,'p_race':name,'p_lease':lease})
+
+    def acquisition_finish(self,token,account_id,name,lease,sent,retry):
+        return self.request('/rest/v1/rpc/vape_acquisition_finish',{'p_hash':self.token_hash(token),'p_id':account_id,'p_race':name,'p_lease':lease,'p_sent':sent,'p_retry':retry})
+
     def token_status(self, jwt):
         return self.request('/rest/v1/rpc/vape_token_status', {}, jwt=jwt)
 
@@ -173,3 +179,4 @@ class Supabase:
         data = normalize(payload)
         result = self.request('/rest/v1/rpc/vape_ingest', {'p_hash':hashlib.sha256(token.encode()).hexdigest(), 'p_snapshot':data})
         return {'ok':True, **result}
+

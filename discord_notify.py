@@ -44,7 +44,7 @@ def remaining(data, key, target):
     return amount(max(0, goal - value))
 
 
-def embed_payload(data, completed_race):
+def embed_payload(data, completed_race, event='v3'):
     configured = [name for name in data.get('configuredRaces', []) if name in RACES]
     verified = data.get('races', {})
     done = sum(verified.get(name, {}).get('verified') is True for name in configured)
@@ -57,8 +57,8 @@ def embed_payload(data, completed_race):
         'allowed_mentions': {'parse': [], 'users': [], 'roles': [], 'replied_user': False},
         'tts': False,
         'embeds': [{
-            'title': 'Successful Upgraded V3',
-            'description': f'**{label} V3** · Upgrade completed',
+            'title': f'Successful Get {completed_race} Race' if event == 'race_acquired' else 'Successful Upgraded V3',
+            'description': f'**{label}** · Race acquired' if event == 'race_acquired' else f'**{label} V3** · Upgrade completed',
             'color': COLORS[completed_race],
             'thumbnail': {'url': SITE + '/assets/' + completed_race.lower() + '.png'},
             'fields': [
@@ -70,7 +70,7 @@ def embed_payload(data, completed_race):
                 {'name': 'Beli left', 'value': remaining(data, 'beli', 'targetBeli'), 'inline': True},
                 {'name': 'Fragments left', 'value': remaining(data, 'fragments', 'targetFragments'), 'inline': True},
             ],
-            'footer': {'text': 'Vape Hub · Race V3'},
+            'footer': {'text': 'Vape Hub · Get Race' if event == 'race_acquired' else 'Vape Hub · Race V3'},
             'timestamp': datetime.now(timezone.utc).isoformat(),
         }],
     }
@@ -78,16 +78,21 @@ def embed_payload(data, completed_race):
 
 def deliver(client, token, body):
     account_id, name = body.get('userId'), race(body.get('race'))
+    event = body.get('event', 'v3')
+    if event not in ('v3', 'race_acquired') or event == 'race_acquired' and name not in ('Cyborg', 'Ghoul'):
+        raise ApiError(400, 'Event race không hợp lệ.')
     if isinstance(account_id, bool) or not isinstance(account_id, int) or not 0 < account_id <= 10**13 or not name:
         raise ApiError(400, 'Event V3 không hợp lệ.')
-    if set(body) - {'userId', 'race'}:
-        raise ApiError(400, 'Event chỉ nhận userId và race.')
+    if set(body) - {'userId', 'race', 'event'}:
+        raise ApiError(400, 'Event chỉ nhận userId, race và event.')
     target = webhook_url()
     lease = str(uuid.uuid4())
-    claim = client.webhook_claim(token, account_id, name, lease)
+    claim_fn = client.acquisition_claim if event == 'race_acquired' else client.webhook_claim
+    finish_fn = client.acquisition_finish if event == 'race_acquired' else client.webhook_finish
+    claim = claim_fn(token, account_id, name, lease)
     if claim.get('status') != 'claimed':
         return {'ok': True, **claim}
-    payload = embed_payload(claim['snapshot'], name)
+    payload = embed_payload(claim['snapshot'], name, event)
     sent, retry = False, 30
     try:
         request = Request(target, data=json.dumps(payload, ensure_ascii=False).encode(), headers={'Content-Type': 'application/json', 'User-Agent': 'VapeHub/3.0'}, method='POST')
@@ -101,7 +106,8 @@ def deliver(client, token, body):
                 retry = 60
     except (URLError, OSError, TimeoutError):
         retry = 60
-    client.webhook_finish(token, account_id, name, lease, sent, retry)
+    finish_fn(token, account_id, name, lease, sent, retry)
     if not sent:
         return {'ok': True, 'status': 'pending', 'retryAfter': retry}
     return {'ok': True, 'status': 'sent'}
+

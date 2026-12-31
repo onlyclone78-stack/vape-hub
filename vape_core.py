@@ -77,9 +77,14 @@ def normalize(payload):
     flowers = payload.get("flowers", {})
     flowers = {str(index): flowers.get(str(index)) is True for index in (1, 2, 3)} if isinstance(flowers, dict) else {}
     completed = sum(normalized_races[name]["verified"] for name in configured)
+    acquired = payload.get('acquiredRaces', {})
+    if not isinstance(acquired, dict):
+        raise ValueError('Invalid acquiredRaces')
+    acquired = {name: acquired.get(name) is True for name in ('Cyborg', 'Ghoul')}
     return {
         "account": {"userId": int(user_id), "username": username, "displayName": text(identity.get("displayName") or username, 60)},
         "configuredRaces": configured, "races": normalized_races,
+        "acquiredRaces": acquired,
         "progress": {"completed": completed, "required": len(configured), "remaining": len(configured) - completed, "allVerified": sum(entry["verified"] for entry in normalized_races.values())},
         "stats": stats, "currentRace": current_race, "activeRace": locked_race,
         "state": "stopped" if stage == "stopped" else "completed" if configured and completed == len(configured) else stage if stage != "completed" else "running",
@@ -90,4 +95,5 @@ def normalize(payload):
         "targetBeli": number(payload.get("targetBeli")) or 0,
         "targetFragments": number(payload.get("targetFragments")) or 0,
     }
+
 
