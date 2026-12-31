@@ -1,10 +1,10 @@
 import vm from 'node:vm';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-const nodes=new Map();
+const nodes=new Map(),handlers={};
 function node(){return {innerHTML:'',style:{},tagName:'BODY',classList:{add(){},remove(){}},hasChildNodes(){return this.innerHTML!==''},focus(){},isConnected:false,querySelector(){return node()}}}
-const document={querySelector(q){if(!nodes.has(q))nodes.set(q,node());return nodes.get(q)},addEventListener(){},body:node(),activeElement:node(),hidden:false};
-const context=vm.createContext({document,location:{origin:'https://example.test',search:'',hash:'',pathname:'/'},history:{},navigator:{},console,URL,URLSearchParams,AbortController,Date,JSON,Number,String,Intl,Map,Set,Blob,setTimeout(){return 1},clearTimeout(){},setInterval(){},fetch(){throw Error('Demo must not contact API')}});
+const document={querySelector(q){if(!nodes.has(q))nodes.set(q,node());return nodes.get(q)},addEventListener(name,fn){handlers[name]=fn},body:node(),activeElement:node(),hidden:false};
+const context=vm.createContext({document,handlers,location:{origin:'https://example.test',search:'',hash:'',pathname:'/'},history:{},navigator:{},console,URL,URLSearchParams,AbortController,Date,JSON,Number,String,Intl,Map,Set,Blob,setTimeout(){return 1},clearTimeout(){},setInterval(){},fetch(){throw Error('Demo must not contact API')}});
 const source=fs.readFileSync(new URL('../dist/assets/app.js',import.meta.url),'utf8');
 vm.runInContext(source.slice(0,source.lastIndexOf('boot();setInterval')),context);
 let passed=0;
@@ -22,6 +22,8 @@ vm.runInContext("s.filter='all';s.query='NightWalker'",context);
 check('visible().length===1','Search filters by account name');
 vm.runInContext("s.query='';s.scope='default';s.draft=null;s.view='control';render()",context);
 check("document.querySelector('#app').innerHTML.match(/data-race-pick=/g).length===7",'Seven race selectors in control editor');
+vm.runInContext("s.draft={races:['Draco'],paused:false};handlers.change({target:{id:'configScope',value:'group',dataset:{}}})",context);
+check("s.draft.races.join()==='Draco'",'Changing batch scope preserves selected route');
 vm.runInContext("s.configs=[{userId:0,races:['Human'],revision:1,paused:false},{userId:100,races:['Ghoul'],revision:2,paused:true}]",context);
 check("route(s.accounts[0]).join()==='Ghoul'&&route(s.accounts[1]).join()==='Human'",'Per-account config overrides workspace default');
 check("ack(s.accounts[0]).text==='Chờ script nhận'",'UI does not pretend configuration has been acknowledged');
