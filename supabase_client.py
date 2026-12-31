@@ -160,6 +160,20 @@ class Supabase:
     def acquisition_finish(self,token,account_id,name,lease,sent,retry):
         return self.request('/rest/v1/rpc/vape_acquisition_finish',{'p_hash':self.token_hash(token),'p_id':account_id,'p_race':name,'p_lease':lease,'p_sent':sent,'p_retry':retry})
 
+    def race_configs(self,jwt):
+        return self.request('/rest/v1/rpc/vape_config_list',{},jwt=jwt)
+
+    def save_race_config(self,jwt,data):
+        from vape_core import RACES
+        ids,names,paused,inherit=data.get('userIds'),data.get('races'),data.get('paused'),data.get('inherit',False)
+        if set(data)-{'userIds','races','paused','inherit'}:raise ApiError(400,'Cấu hình chứa trường không hỗ trợ.')
+        if not isinstance(ids,list) or not 1<=len(ids)<=200 or any(isinstance(i,bool) or not isinstance(i,int) or not 0<=i<=10**13 for i in ids):raise ApiError(400,'Chọn từ 1 đến 200 account hợp lệ.')
+        if not isinstance(names,list) or len(names)>7 or any(not isinstance(n,str) or n not in RACES for n in names) or len(set(names))!=len(names):raise ApiError(400,'Danh sách race không hợp lệ.')
+        if not isinstance(paused,bool) or not isinstance(inherit,bool):raise ApiError(400,'Trạng thái cấu hình không hợp lệ.')
+        if inherit and 0 in ids:raise ApiError(400,'Không thể xóa cấu hình mặc định bằng thao tác này.')
+        result=self.request('/rest/v1/rpc/vape_config_save',{'p_ids':list(dict.fromkeys(ids)),'p_races':names,'p_paused':paused,'p_inherit':inherit},jwt=jwt)
+        return {'ok':True,**result}
+
     def token_status(self, jwt):
         return self.request('/rest/v1/rpc/vape_token_status', {}, jwt=jwt)
 

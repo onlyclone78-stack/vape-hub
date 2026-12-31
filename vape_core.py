@@ -81,10 +81,16 @@ def normalize(payload):
     if not isinstance(acquired, dict):
         raise ValueError('Invalid acquiredRaces')
     acquired = {name: acquired.get(name) is True for name in ('Cyborg', 'Ghoul')}
+    control = payload.get('control', {})
+    if not isinstance(control, dict):raise ValueError('Invalid control acknowledgment')
+    revision = number(control.get('revision'),10**15) or 0
+    if int(revision)!=revision:raise ValueError('Invalid config revision')
+    control = {'supported':control.get('supported') is True,'revision':int(revision),'source':text(control.get('source'),20),'paused':control.get('paused') is True}
     return {
         "account": {"userId": int(user_id), "username": username, "displayName": text(identity.get("displayName") or username, 60)},
         "configuredRaces": configured, "races": normalized_races,
         "acquiredRaces": acquired,
+        "control": control,
         "progress": {"completed": completed, "required": len(configured), "remaining": len(configured) - completed, "allVerified": sum(entry["verified"] for entry in normalized_races.values())},
         "stats": stats, "currentRace": current_race, "activeRace": locked_race,
         "state": "stopped" if stage == "stopped" else "completed" if configured and completed == len(configured) else stage if stage != "completed" else "running",

@@ -170,6 +170,12 @@ class ApiHandler(BaseHTTPRequestHandler):
             access,_=self.identity(client)
             if method=='GET':return self.reply(200,client.workspace(access))
             return self.reply(200,client.edit_workspace(access,self.body()))
+        if self.endpoint=='config':
+            if method not in ('GET','POST'):raise ApiError(405,'Dùng GET hoặc POST cho cấu hình.')
+            if method=='POST':self.csrf()
+            access,_=self.identity(client)
+            if method=='GET':return self.reply(200,client.race_configs(access))
+            return self.reply(200,client.save_race_config(access,self.body()))
         if self.endpoint=='token':
             if method=='POST':self.csrf()
             access,_=self.identity(client)
@@ -187,3 +193,4 @@ class ApiHandler(BaseHTTPRequestHandler):
     def do_GET(self):self.run('GET')
     def do_POST(self):self.run('POST')
     def do_OPTIONS(self):self.reply(405,{'error':'API dashboard dùng cùng domain; không mở CORS.'})
+
